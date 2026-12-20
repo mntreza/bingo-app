@@ -8,6 +8,8 @@ Aplikasi web statis untuk membuat kartu **bingo prediksi** saat menonton livestr
 - Mode Main: tandai kotak, deteksi BINGO (baris, kolom, diagonal), reset tanda
 - Acak posisi prediksi
 - Bagikan lewat tautan terkompresi dan unduh PNG
+- Simpan papan ke kode 8 karakter, bagikan tautan `/?board=CODE`, dan muat ulang dari perangkat lain
+- Seret kotak prediksi untuk menyusun ulang; Piala Emas di tengah tetap terkunci
 - Mode terang default untuk pengguna baru, plus mode gelap; preferensi tema tersimpan
 - Progres tersimpan di `localStorage`
 
@@ -47,3 +49,13 @@ Konfigurasi ada di `wrangler.jsonc` (`assets.directory` mengarah ke `./dist`).
 - Output directory: `dist`
 
 File `public/_redirects` menjaga fallback SPA jika dipasang di Pages.
+
+Pages Functions di `functions/api/boards.ts` dan `functions/api/boards/[code].ts` menyimpan snapshot papan di D1 (`DB` → `bingo-boards`). Skema ada di `migrations/0001_create_boards.sql`.
+
+Untuk mencoba API secara lokal:
+
+```bash
+npm run build
+npx wrangler d1 execute bingo-boards --local --file migrations/0001_create_boards.sql
+npx wrangler pages dev dist
+```

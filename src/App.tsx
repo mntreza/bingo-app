@@ -4,15 +4,19 @@ import { ConfirmDialog } from './components/ConfirmDialog'
 import {
   DownloadIcon,
   EmblemIcon,
+  FolderIcon,
   GamepadIcon,
   LinkIcon,
   MoonIcon,
   PencilIcon,
   ResetIcon,
+  SaveIcon,
   ShuffleIcon,
   SunIcon,
   TrophyIcon,
 } from './components/Icons'
+import { LoadBoardModal, type LoadProgressMode } from './components/LoadBoardModal'
+import { SaveBoardModal } from './components/SaveBoardModal'
 import {
   bulkTextToCells,
   cellsToBulkText,
@@ -24,10 +28,16 @@ import {
   resizeCells,
   resizeChecked,
   shuffleCells,
+  swapCells,
+  swapChecked,
   effectiveChecked,
   winningCellSet,
 } from './lib/bingo'
+import { isValidBoardCode, readBoardQuery } from './lib/boardCodes'
+import { createBoardSnapshot, snapshotsEqual, type BoardSnapshot } from './lib/boardSnapshot'
+import { loadBoard, saveBoard, userFacingBoardError } from './lib/boardsApi'
 import { copyText } from './lib/clipboard'
+import { getCreatorToken } from './lib/creatorToken'
 import { downloadBlob, pngFilename, renderBingoPng } from './lib/png'
 import { buildShareUrl, decodeCard, readSharePayload } from './lib/share'
 import { loadState, saveState } from './lib/storage'
@@ -37,6 +47,11 @@ import type { AppMode, GridSize, Theme } from './types'
 interface ToastState {
   id: number
   message: string
+}
+
+interface PendingLoad {
+  code: string
+  mode: LoadProgressMode
 }
 
 function prefersReducedMotion(): boolean {
@@ -69,11 +84,39 @@ export default function App() {
   )
   const [bulkFocused, setBulkFocused] = useState(false)
   const [toast, setToast] = useState<ToastState | null>(null)
+  const [banner, setBanner] = useState<string | null>(() => {
+    const boardCode = readBoardQuery()
+    if (boardCode !== null && !isValidBoardCode(boardCode)) {
+      return 'That shared board code is invalid. Your current Bingo Board was left unchanged.'
+    }
+    return null
+  })
   const [celebrate, setCelebrate] = useState(false)
   const [celebratingCells, setCelebratingCells] = useState<Set<number>>(new Set())
   const [resetOpen, setResetOpen] = useState(false)
   const [clearOpen, setClearOpen] = useState(false)
+  const [saveOpen, setSaveOpen] = useState(false)
+  const [savedCode, setSavedCode] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [loadOpen, setLoadOpen] = useState(false)
+  const [loadSession, setLoadSession] = useState(0)
+  const [loadingBoard, setLoadingBoard] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [replaceOpen, setReplaceOpen] = useState(false)
+  const [pendingLoad, setPendingLoad] = useState<PendingLoad | null>(null)
   const previousLineIds = useRef<Set<string> | null>(null)
+  const [baselineSnapshot, setBaselineSnapshot] = useState<BoardSnapshot>(() =>
+    createBoardSnapshot(
+      {
+        title: initial.title,
+        gridSize: initial.gridSize,
+        freeCenter: initial.freeCenter,
+        cells: initial.cells,
+      },
+      initial.checked,
+    ),
+  )
+  const savingLock = useRef(false)
 
   const card = useMemo(
     () => ({ title, gridSize, freeCenter, cells }),
@@ -87,6 +130,8 @@ export default function App() {
   const totalPredictions = predictionCapacity(card)
   const progress = totalPredictions === 0 ? 0 : completedPredictions / totalPredictions
   const bulkValue = bulkFocused ? bulkDraft : cellsToBulkText(card)
+  const currentSnapshot = useMemo(() => createBoardSnapshot(card, checked), [card, checked])
+  const hasUnsavedChanges = !snapshotsEqual(currentSnapshot, baselineSnapshot)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -101,6 +146,28 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false
+    const boardCode = readBoardQuery()
+    if (boardCode !== null) {
+      if (!isValidBoardCode(boardCode)) {
+        return
+      }
+
+      void loadBoard(boardCode)
+        .then((shared) => {
+          if (cancelled) return
+          applyLoadedBoard(shared, 'fresh')
+          setToast({ id: Date.now(), message: 'Shared Bingo Board loaded. Predictions start unchecked.' })
+        })
+        .catch((error: unknown) => {
+          if (cancelled) return
+          setBanner(`${userFacingBoardError(error)} Your current Bingo Board was left unchanged.`)
+        })
+
+      return () => {
+        cancelled = true
+      }
+    }
+
     const payload = readSharePayload()
     if (!payload) {
       return
@@ -114,9 +181,11 @@ export default function App() {
       setGridSize(shared.gridSize)
       setFreeCenterPreferred(shared.freeCenter)
       setCells(shared.cells)
-      setChecked(emptyChecked(shared.gridSize, shared.freeCenter))
+      const nextChecked = emptyChecked(shared.gridSize, shared.freeCenter)
+      setChecked(nextChecked)
       setMode('play')
       previousLineIds.current = new Set()
+      setBaselineSnapshot(createBoardSnapshot(shared, nextChecked))
       setToast({ id: Date.now(), message: 'Kartu dari tautan dimuat. Silakan main atau acak urutannya.' })
     })
 
@@ -165,6 +234,39 @@ export default function App() {
     setToast({ id: Date.now(), message })
   }
 
+  function applyLoadedBoard(
+    shared: { title: string; gridSize: GridSize; freeCenter: boolean; cells: string[]; checked: boolean[] },
+    loadMode: LoadProgressMode,
+  ) {
+    const nextChecked =
+      loadMode === 'resume'
+        ? shared.checked.map((value, index) =>
+            shared.freeCenter && isOddGrid(shared.gridSize) && index === Math.floor(shared.cells.length / 2)
+              ? true
+              : Boolean(value),
+          )
+        : emptyChecked(shared.gridSize, shared.freeCenter)
+
+    setTitle(shared.title)
+    setGridSize(shared.gridSize)
+    setFreeCenterPreferred(shared.freeCenter)
+    setCells(shared.cells)
+    setChecked(nextChecked)
+    setMode('play')
+    previousLineIds.current = new Set()
+    setBaselineSnapshot(
+      createBoardSnapshot(
+        {
+          title: shared.title,
+          gridSize: shared.gridSize,
+          freeCenter: shared.freeCenter,
+          cells: shared.cells,
+        },
+        nextChecked,
+      ),
+    )
+  }
+
   function switchMode(next: AppMode) {
     setMode(next)
     if (next !== 'play') {
@@ -203,6 +305,15 @@ export default function App() {
 
   function handleEditCell(index: number, value: string) {
     setCells((current) => current.map((cell, i) => (i === index ? value : cell)))
+  }
+
+  function handleSwapCells(from: number, to: number) {
+    if (freeCenter && isOddGrid(gridSize)) {
+      const center = Math.floor((gridSize * gridSize) / 2)
+      if (from === center || to === center) return
+    }
+    setCells((current) => swapCells(current, from, to))
+    setChecked((current) => swapChecked(current, from, to))
   }
 
   function handleBulkChange(value: string) {
@@ -246,6 +357,63 @@ export default function App() {
     }
   }
 
+  async function handleSaveBoard() {
+    if (savingLock.current) return
+    if (gridSize !== 5 || !freeCenter || cells.length !== 25) {
+      showToast('Save Board needs a 5×5 card with the Golden Trophy center tile.')
+      return
+    }
+
+    savingLock.current = true
+    setSaving(true)
+    try {
+      const result = await saveBoard({
+        version: 1,
+        title,
+        gridSize: 5,
+        freeCenter: true,
+        cells,
+        checked,
+        creatorToken: getCreatorToken(),
+      })
+      setBaselineSnapshot(createBoardSnapshot(card, checked))
+      setSavedCode(result.code)
+      setSaveOpen(true)
+    } catch (error) {
+      showToast(userFacingBoardError(error))
+    } finally {
+      savingLock.current = false
+      setSaving(false)
+    }
+  }
+
+  async function executeLoad(code: string, loadMode: LoadProgressMode) {
+    setLoadingBoard(true)
+    setLoadError(null)
+    try {
+      const shared = await loadBoard(code)
+      applyLoadedBoard(shared, loadMode)
+      setLoadOpen(false)
+      setReplaceOpen(false)
+      setPendingLoad(null)
+      showToast(loadMode === 'resume' ? 'Bingo Board loaded with saved progress.' : 'Bingo Board loaded. Start fresh.')
+    } catch (error) {
+      setLoadError(userFacingBoardError(error))
+      setLoadOpen(true)
+    } finally {
+      setLoadingBoard(false)
+    }
+  }
+
+  function handleLoadRequest(code: string, loadMode: LoadProgressMode) {
+    if (hasUnsavedChanges) {
+      setPendingLoad({ code, mode: loadMode })
+      setReplaceOpen(true)
+      return
+    }
+    void executeLoad(code, loadMode)
+  }
+
   return (
     <div className={`app-shell ${celebrate ? 'is-celebrating' : ''}`}>
       <header className="topbar">
@@ -265,6 +433,15 @@ export default function App() {
         </button>
       </header>
       <div className="header-rule" aria-hidden="true" />
+
+      {banner ? (
+        <div className="error-banner" role="alert">
+          <p>{banner}</p>
+          <button type="button" className="banner-dismiss" onClick={() => setBanner(null)}>
+            Dismiss
+          </button>
+        </div>
+      ) : null}
 
       <main className="layout">
         <section className="board-column">
@@ -297,6 +474,26 @@ export default function App() {
             )}
           </div>
 
+          <div className="board-actions">
+            <button type="button" className="btn board-action" onClick={() => void handleSaveBoard()} disabled={saving}>
+              {saving ? <span className="btn-spinner" aria-hidden="true" /> : <SaveIcon className="btn-icon" />}
+              {saving ? 'Saving…' : 'Save Board'}
+            </button>
+            <button
+              type="button"
+              className="btn board-action"
+              onClick={() => {
+                setLoadError(null)
+              setLoadSession((current) => current + 1)
+              setLoadOpen(true)
+              }}
+              disabled={loadingBoard}
+            >
+              {loadingBoard ? <span className="btn-spinner" aria-hidden="true" /> : <FolderIcon className="btn-icon" />}
+              {loadingBoard ? 'Loading…' : 'Load Board'}
+            </button>
+          </div>
+
           <BingoBoard
             card={card}
             checked={checked}
@@ -305,9 +502,10 @@ export default function App() {
             celebratingCells={mode === 'play' ? celebratingCells : undefined}
             onToggle={handleToggle}
             onEditCell={handleEditCell}
+            onSwapCells={handleSwapCells}
           />
 
-          {mode === 'play' ? <p className="hint">Ketuk kotak saat prediksi terjadi.</p> : null}
+          {mode === 'play' ? <p className="hint">Ketuk kotak saat prediksi terjadi. Seret kotak untuk menyusun ulang.</p> : null}
 
           <div className="toolbar" role="toolbar" aria-label="Aksi kartu">
             <button type="button" className={`btn ${mode === 'play' ? 'primary' : 'secondary'} desktop-only`} onClick={() => switchMode('play')}>
@@ -433,6 +631,25 @@ export default function App() {
         </div>
       ) : null}
 
+      <SaveBoardModal
+        key={saveOpen ? savedCode : 'save-closed'}
+        open={saveOpen}
+        code={savedCode}
+        onClose={() => setSaveOpen(false)}
+      />
+      <LoadBoardModal
+        key={loadSession}
+        open={loadOpen && !replaceOpen}
+        loading={loadingBoard}
+        error={loadError}
+        onLoad={handleLoadRequest}
+        onCancel={() => {
+          if (loadingBoard) return
+          setLoadOpen(false)
+          setLoadError(null)
+        }}
+      />
+
       <ConfirmDialog
         open={resetOpen}
         title="Reset progres?"
@@ -450,6 +667,21 @@ export default function App() {
         destructive
         onConfirm={handleClearAll}
         onCancel={() => setClearOpen(false)}
+      />
+      <ConfirmDialog
+        open={replaceOpen}
+        title="Replace current board?"
+        message="You have unsaved changes. Loading another board will replace the current Bingo Board."
+        confirmLabel="Load Board"
+        cancelLabel="Cancel"
+        onConfirm={() => {
+          if (!pendingLoad) return
+          void executeLoad(pendingLoad.code, pendingLoad.mode)
+        }}
+        onCancel={() => {
+          setReplaceOpen(false)
+          setPendingLoad(null)
+        }}
       />
     </div>
   )

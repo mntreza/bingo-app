@@ -247,6 +247,28 @@ h1 {
   transition: width 0.25s ease;
 }
 
+.board-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: min(100%, 560px);
+  margin: 0 auto 10px;
+}
+
+.btn.board-action {
+  width: 100%;
+  min-width: 0;
+  background: var(--card);
+  color: var(--text);
+  border-color: var(--gold);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--gold-light) 55%, transparent);
+}
+
+.btn.board-action:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
 .board-shell {
   width: min(100%, 560px);
   margin: 0 auto;
@@ -288,6 +310,21 @@ h1 {
   justify-content: center;
   cursor: pointer;
   touch-action: manipulation;
+}
+
+.bingo-cell.is-movable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.bingo-cell.is-dragging {
+  opacity: 0.55;
+  transform: scale(0.97);
+}
+
+.bingo-cell.is-drop-target {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gold) 45%, transparent), 0 0 14px var(--glow);
 }
 
 .play-cell:disabled {
@@ -673,6 +710,144 @@ h1 {
   margin-top: 16px;
 }
 
+.board-dialog {
+  width: min(100%, 420px);
+}
+
+.save-success-icon {
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 10px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  color: var(--gold-deep);
+  background: color-mix(in srgb, var(--gold-light) 55%, var(--card));
+  border: 1px solid var(--gold);
+}
+
+.save-success-icon svg {
+  width: 28px;
+  height: 28px;
+}
+
+.board-dialog .dialog-title,
+.board-dialog .dialog-copy {
+  text-align: center;
+}
+
+.board-code {
+  margin: 12px 0 8px;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: clamp(1.7rem, 7vw, 2.3rem);
+  letter-spacing: 0.16em;
+  color: var(--gold-deep);
+}
+
+.dialog-stack {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.board-code-field {
+  margin-top: 14px;
+}
+
+.board-code-field input {
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-weight: 700;
+}
+
+.load-mode-fieldset {
+  margin: 14px 0 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.load-mode-fieldset legend {
+  font-size: 0.9rem;
+  font-weight: 650;
+  margin-bottom: 8px;
+}
+
+.load-mode {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.load-mode.is-selected {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 35%, transparent);
+}
+
+.load-mode input {
+  margin-top: 3px;
+  accent-color: var(--gold);
+}
+
+.load-mode span {
+  display: grid;
+  gap: 2px;
+}
+
+.load-mode small {
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.dialog-error,
+.error-banner {
+  color: var(--danger);
+}
+
+.dialog-error {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--danger-bg);
+  line-height: 1.4;
+}
+
+.error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+  border-radius: 12px;
+  background: var(--danger-bg);
+}
+
+.banner-dismiss {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 999px;
+  animation: spin 0.7s linear infinite;
+}
+
 @keyframes stamp-in {
   from {
     opacity: 0;
@@ -737,6 +912,12 @@ h1 {
   }
 }
 
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (hover: hover) {
   .play-cell:hover:not(:disabled) {
     border-color: var(--gold);
@@ -747,8 +928,13 @@ h1 {
   }
 
   .btn.secondary:hover,
+  .btn.board-action:hover,
   .icon-btn:hover {
     border-color: var(--gold);
+  }
+
+  .btn.board-action:hover {
+    background: color-mix(in srgb, var(--gold-light) 28%, var(--card));
   }
 }
 
@@ -765,7 +951,8 @@ h1 {
     border-radius: 12px;
   }
 
-  .board-shell {
+  .board-shell,
+  .board-actions {
     width: min(100%, 600px);
   }
 
@@ -791,7 +978,8 @@ h1 {
     padding: 18px 24px 40px;
   }
 
-  .board-shell {
+  .board-shell,
+  .board-actions {
     width: min(100%, 640px);
   }
 
@@ -808,7 +996,8 @@ h1 {
     top: 16px;
   }
 
-  .layout:has(.panel) .board-shell {
+  .layout:has(.panel) .board-shell,
+  .layout:has(.panel) .board-actions {
     width: min(100%, 620px);
   }
 }
@@ -870,7 +1059,8 @@ h1 {
     margin-top: 10px;
   }
 
-  .board-shell {
+  .board-shell,
+  .board-actions {
     width: min(100%, calc(100dvh - 318px - env(safe-area-inset-bottom)));
   }
 }

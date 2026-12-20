@@ -84,6 +84,28 @@ export function resizeChecked(
   return next
 }
 
+export function swapCells(cells: string[], from: number, to: number): string[] {
+  if (from === to || from < 0 || to < 0 || from >= cells.length || to >= cells.length) {
+    return cells
+  }
+  const next = [...cells]
+  const current = next[from] ?? ''
+  next[from] = next[to] ?? ''
+  next[to] = current
+  return next
+}
+
+export function swapChecked(checked: boolean[], from: number, to: number): boolean[] {
+  if (from === to || from < 0 || to < 0 || from >= checked.length || to >= checked.length) {
+    return checked
+  }
+  const next = [...checked]
+  const current = next[from] ?? false
+  next[from] = next[to] ?? false
+  next[to] = current
+  return next
+}
+
 export function shuffleCells(card: BingoCard): string[] {
   const next = [...card.cells]
   const movable: number[] = []
