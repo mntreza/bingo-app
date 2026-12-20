@@ -16,7 +16,7 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel,
-  cancelLabel = 'Batal',
+  cancelLabel = 'Cancel',
   destructive = false,
   onConfirm,
   onCancel,

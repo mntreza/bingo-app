@@ -1,45 +1,45 @@
 import type { BingoCard, GridSize } from '../types'
 import { cellCount, centerIndex, isOddGrid } from './bingo'
 
-export const STARTER_TITLE = 'Live Streaming Malam Ini'
+export const STARTER_TITLE = 'Tonight’s Livestream'
 
 export const STARTER_PREDICTIONS = [
-  'Host telat mulai',
-  'Ada yang nge-lag',
-  'Chat spam emoji',
-  'Iklan tiba-tiba',
-  'Host bilang "guys"',
-  'Ada jump scare',
-  'Mic-nya ke-mute',
-  'Salah sebut nama',
-  'Kucing lewat di kamera',
-  'Lupa ending-nya',
-  'Collab mendadak',
-  'Giveaway dadakan',
-  'Teknis error di awal',
-  'Host ketawa ngakak',
-  'Ada spoiler cerita',
-  'Viewer tembus target',
-  'Lagu diputar ulang',
-  'Host minum dulu',
-  'Chat minta encore',
-  'Lighting berubah',
-  'Tamu tak terduga',
-  'Host baca donasi',
-  'Game-nya nge-bug',
-  'Pamit tapi lanjut',
-  'Ending cliffhanger',
+  'Host starts late',
+  'Stream lags',
+  'Chat spams emoji',
+  'Unexpected ad break',
+  'Host says "guys"',
+  'Jump scare',
+  'Mic gets muted',
+  'Wrong name used',
+  'Cat walks on camera',
+  'Forgets the ending',
+  'Surprise collab',
+  'Sudden giveaway',
+  'Tech issue at the start',
+  'Host laughs hard',
+  'Story spoiler',
+  'Viewer goal reached',
+  'Song played again',
+  'Host takes a sip',
+  'Chat asks for an encore',
+  'Lighting changes',
+  'Unexpected guest',
+  'Host reads a donation',
+  'Game bugs out',
+  'Says goodbye then stays',
+  'Cliffhanger ending',
 ]
 
 export function starterCells(size: GridSize): string[] {
-  return Array.from({ length: cellCount(size) }, (_, index) => STARTER_PREDICTIONS[index] ?? `Prediksi ${index + 1}`)
+  return Array.from({ length: cellCount(size) }, (_, index) => STARTER_PREDICTIONS[index] ?? `Prediction ${index + 1}`)
 }
 
 export function createStarterCard(): BingoCard {
   const gridSize: GridSize = 5
   const cells = starterCells(gridSize)
   if (isOddGrid(gridSize)) {
-    cells[centerIndex(gridSize)] = 'Momen paling ramai'
+    cells[centerIndex(gridSize)] = 'Biggest crowd moment'
   }
   return {
     title: STARTER_TITLE,
