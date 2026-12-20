@@ -27,9 +27,7 @@ export function fitNode(
   minPx: number,
 ): void {
   const { width, height } = contentBox(box)
-  const slot = box.querySelector('.stamp-slot')
-  const slotHeight = slot instanceof HTMLElement ? slot.offsetHeight : 0
-  const availableHeight = Math.max(0, height - slotHeight)
+  const availableHeight = height
   let size = maxPx
   node.style.fontSize = `${size}px`
 

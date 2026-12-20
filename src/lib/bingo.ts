@@ -19,8 +19,23 @@ export function isFreeCell(card: Pick<BingoCard, 'gridSize' | 'freeCenter'>, ind
 }
 
 export function displayText(card: BingoCard, index: number): string {
-  if (isFreeCell(card, index)) return 'FREE'
+  if (isFreeCell(card, index)) return ''
   return card.cells[index] ?? ''
+}
+
+export function predictionCapacity(card: Pick<BingoCard, 'gridSize' | 'freeCenter'>): number {
+  const total = cellCount(card.gridSize)
+  return card.freeCenter && isOddGrid(card.gridSize) ? total - 1 : total
+}
+
+export function predictionCompleted(
+  card: Pick<BingoCard, 'gridSize' | 'freeCenter'>,
+  checked: boolean[],
+): number {
+  return effectiveChecked(card, checked).reduce((count, value, index) => {
+    if (!value || isFreeCell(card, index)) return count
+    return count + 1
+  }, 0)
 }
 
 export function effectiveChecked(
@@ -137,7 +152,7 @@ export function winningCellSet(lines: WinningLine[]): Set<number> {
 
 export function cellsToBulkText(card: BingoCard): string {
   return card.cells
-    .map((cell, index) => (isFreeCell(card, index) ? 'FREE' : cell))
+    .map((cell, index) => (isFreeCell(card, index) ? '' : cell))
     .join('\n')
 }
 

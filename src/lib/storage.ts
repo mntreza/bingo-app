@@ -38,7 +38,7 @@ export function defaultState(): PersistedState {
     ...card,
     checked: emptyChecked(card.gridSize, card.freeCenter),
     mode: 'play',
-    theme: 'dark',
+    theme: 'light',
   }
 }
 
@@ -59,7 +59,7 @@ export function loadState(): PersistedState {
       ...card,
       checked,
       mode: isMode(parsed.mode) ? parsed.mode : 'play',
-      theme: isTheme(parsed.theme) ? parsed.theme : 'dark',
+      theme: isTheme(parsed.theme) ? parsed.theme : 'light',
     }
   } catch {
     return defaultState()

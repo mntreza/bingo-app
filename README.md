@@ -1,15 +1,17 @@
-# Prediction Bingo Maker
+# Prediction Bingo
 
 Aplikasi web statis untuk membuat kartu **bingo prediksi** saat menonton livestream, video, atau acara. Tidak perlu backend atau login.
 
 ## Fitur
 
-- Edit kartu: judul, ukuran grid `3×3` / `4×4` / `5×5`, kotak tengah `FREE`, edit per kotak, dan tempel prediksi massal
+- Edit kartu: judul, ukuran grid `3×3` / `4×4` / `5×5`, Piala Emas di kotak tengah, edit per kotak, dan tempel prediksi massal
 - Mode Main: tandai kotak, deteksi BINGO (baris, kolom, diagonal), reset tanda
 - Acak posisi prediksi
 - Bagikan lewat tautan terkompresi dan unduh PNG
-- Mode gelap default, plus mode terang
+- Mode terang default untuk pengguna baru, plus mode gelap; preferensi tema tersimpan
 - Progres tersimpan di `localStorage`
+
+Kartu lama yang memakai kotak tengah `FREE` tetap kompatibel: kotak itu ditampilkan sebagai Piala Emas.
 
 ## Pengembangan
 

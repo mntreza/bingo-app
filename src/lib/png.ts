@@ -1,43 +1,58 @@
 import type { BingoCard, Theme, WinningLine } from '../types'
-import { displayText, effectiveChecked, winningCellSet } from './bingo'
+import { displayText, effectiveChecked, isFreeCell, winningCellSet } from './bingo'
 
 interface Palette {
   bg: string
+  bgAccent: string
   panel: string
   cell: string
   cellChecked: string
   cellWin: string
   text: string
   muted: string
-  accent: string
+  gold: string
+  goldDeep: string
+  goldLight: string
   stamp: string
   border: string
+  trophyFill: string
+  trophyFillEnd: string
 }
 
 const DARK: Palette = {
-  bg: '#0b1220',
-  panel: '#121a2b',
-  cell: '#1a2438',
-  cellChecked: '#134e4a',
-  cellWin: '#854d0e',
-  text: '#f8fafc',
-  muted: '#94a3b8',
-  accent: '#fbbf24',
-  stamp: '#5eead4',
-  border: '#334155',
+  bg: '#211D18',
+  bgAccent: '#2B251E',
+  panel: '#352D23',
+  cell: '#352D23',
+  cellChecked: '#59472A',
+  cellWin: '#6A542C',
+  text: '#F5EBDD',
+  muted: '#B9A990',
+  gold: '#C5A15B',
+  goldDeep: '#896626',
+  goldLight: '#E8D19A',
+  stamp: '#C5A15B',
+  border: '#554632',
+  trophyFill: '#FFF4D6',
+  trophyFillEnd: '#E8D19A',
 }
 
 const LIGHT: Palette = {
-  bg: '#f4efe6',
-  panel: '#fffaf2',
-  cell: '#ffffff',
-  cellChecked: '#ccfbf1',
-  cellWin: '#fde68a',
-  text: '#1e293b',
-  muted: '#64748b',
-  accent: '#b45309',
-  stamp: '#0f766e',
-  border: '#d6d3d1',
+  bg: '#FAF5E9',
+  bgAccent: '#F3EBDD',
+  panel: '#FFFDF8',
+  cell: '#FFFDF8',
+  cellChecked: '#F5E2AE',
+  cellWin: '#EED48A',
+  text: '#493A26',
+  muted: '#85755E',
+  gold: '#B38B3D',
+  goldDeep: '#896626',
+  goldLight: '#E8D19A',
+  stamp: '#B38B3D',
+  border: '#E4D7B9',
+  trophyFill: '#FFF4D6',
+  trophyFillEnd: '#E8D19A',
 }
 
 function wrapText(
@@ -106,6 +121,71 @@ function roundRect(
   ctx.closePath()
 }
 
+function drawTrophy(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, palette: Palette): void {
+  const cx = x + size / 2
+  const cy = y + size / 2
+  const scale = size / 92
+
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.scale(scale, scale)
+
+  const fill = ctx.createLinearGradient(-18, -28, 18, 28)
+  fill.addColorStop(0, palette.trophyFill)
+  fill.addColorStop(1, palette.trophyFillEnd)
+
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = palette.gold
+  ctx.fillStyle = fill
+  ctx.lineWidth = 2.2
+
+  ctx.beginPath()
+  ctx.moveTo(-16, -24)
+  ctx.lineTo(16, -24)
+  ctx.quadraticCurveTo(16, -6, 8, 2)
+  ctx.lineTo(8, 10)
+  ctx.lineTo(-8, 10)
+  ctx.lineTo(-8, 2)
+  ctx.quadraticCurveTo(-16, -6, -16, -24)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+
+  ctx.beginPath()
+  ctx.moveTo(-16, -18)
+  ctx.quadraticCurveTo(-28, -16, -26, -6)
+  ctx.quadraticCurveTo(-24, 2, -12, 2)
+  ctx.stroke()
+
+  ctx.beginPath()
+  ctx.moveTo(16, -18)
+  ctx.quadraticCurveTo(28, -16, 26, -6)
+  ctx.quadraticCurveTo(24, 2, 12, 2)
+  ctx.stroke()
+
+  ctx.fillStyle = palette.goldLight
+  ctx.strokeStyle = palette.goldDeep
+  ctx.lineWidth = 1.6
+  roundRect(ctx, -14, 12, 28, 6, 2)
+  ctx.fill()
+  ctx.stroke()
+
+  ctx.fillStyle = palette.gold
+  roundRect(ctx, -20, 20, 40, 8, 2.5)
+  ctx.fill()
+  ctx.stroke()
+
+  ctx.beginPath()
+  ctx.fillStyle = palette.goldLight
+  ctx.arc(0, -10, 4.2, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = palette.gold
+  ctx.stroke()
+
+  ctx.restore()
+}
+
 export async function renderBingoPng(
   card: BingoCard,
   checked: boolean[],
@@ -120,16 +200,28 @@ export async function renderBingoPng(
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas tidak tersedia')
 
-  ctx.fillStyle = palette.bg
+  try {
+    await document.fonts.ready
+  } catch {
+    // Continue with fallback fonts if the webfonts are unavailable.
+  }
+
+  const bg = ctx.createLinearGradient(0, 0, 0, size)
+  bg.addColorStop(0, palette.bg)
+  bg.addColorStop(1, palette.bgAccent)
+  ctx.fillStyle = bg
   ctx.fillRect(0, 0, size, size)
 
-  roundRect(ctx, 48, 48, size - 96, size - 96, 48)
+  roundRect(ctx, 48, 48, size - 96, size - 96, 40)
   ctx.fillStyle = palette.panel
   ctx.fill()
+  ctx.lineWidth = 3
+  ctx.strokeStyle = palette.border
+  ctx.stroke()
 
   const title = card.title.trim() || 'Prediction Bingo'
   ctx.fillStyle = palette.text
-  ctx.font = '700 64px "Segoe UI", system-ui, sans-serif'
+  ctx.font = '700 64px Cinzel, "Palatino Linotype", Palatino, serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   const titleLines = wrapText(ctx, title, size - 220, 2)
@@ -137,8 +229,8 @@ export async function renderBingoPng(
     ctx.fillText(line, size / 2, 130 + index * 70)
   })
 
-  ctx.fillStyle = palette.accent
-  ctx.font = '700 36px "Segoe UI", system-ui, sans-serif'
+  ctx.fillStyle = palette.gold
+  ctx.font = '600 32px Inter, "Segoe UI", system-ui, sans-serif'
   ctx.fillText(lines.length > 0 ? `BINGO × ${lines.length}` : 'Prediction Bingo', size / 2, 250)
 
   const gridTop = 300
@@ -158,17 +250,30 @@ export async function renderBingoPng(
     const y = gridTop + row * (cell + gap)
     const isChecked = marked[index] ?? false
     const isWin = winners.has(index)
+    const trophy = isFreeCell(card, index)
 
-    roundRect(ctx, x, y, cell, cell, 22)
-    ctx.fillStyle = isWin ? palette.cellWin : isChecked ? palette.cellChecked : palette.cell
+    roundRect(ctx, x, y, cell, cell, 18)
+    if (trophy) {
+      const trophyBg = ctx.createLinearGradient(x, y, x, y + cell)
+      trophyBg.addColorStop(0, palette.trophyFill)
+      trophyBg.addColorStop(1, palette.trophyFillEnd)
+      ctx.fillStyle = trophyBg
+    } else {
+      ctx.fillStyle = isWin ? palette.cellWin : isChecked ? palette.cellChecked : palette.cell
+    }
     ctx.fill()
-    ctx.lineWidth = isWin ? 8 : 3
-    ctx.strokeStyle = isWin ? palette.accent : palette.border
+    ctx.lineWidth = isWin || trophy ? 6 : 3
+    ctx.strokeStyle = isWin || trophy ? palette.gold : palette.border
     ctx.stroke()
+
+    if (trophy) {
+      drawTrophy(ctx, x, y, cell, palette)
+      continue
+    }
 
     const label = displayText(card, index) || ' '
     ctx.fillStyle = palette.text
-    ctx.font = `650 ${fontSize}px "Segoe UI", system-ui, sans-serif`
+    ctx.font = `600 ${fontSize}px Inter, "Segoe UI", system-ui, sans-serif`
     const textLines = wrapText(ctx, label, cell - 28, maxLines)
     const lineHeight = fontSize * 1.15
     const blockHeight = textLines.length * lineHeight
@@ -181,15 +286,21 @@ export async function renderBingoPng(
       ctx.fillStyle = palette.stamp
       ctx.arc(x + cell - 28, y + 28, 16, 0, Math.PI * 2)
       ctx.fill()
-      ctx.fillStyle = theme === 'dark' ? '#042f2e' : '#ffffff'
-      ctx.font = '700 22px "Segoe UI", system-ui, sans-serif'
-      ctx.fillText('✓', x + cell - 28, y + 29)
+      ctx.strokeStyle = theme === 'dark' ? '#211D18' : '#FFFDF8'
+      ctx.lineWidth = 3
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.beginPath()
+      ctx.moveTo(x + cell - 35, y + 28)
+      ctx.lineTo(x + cell - 30, y + 34)
+      ctx.lineTo(x + cell - 20, y + 22)
+      ctx.stroke()
     }
   }
 
   ctx.fillStyle = palette.muted
-  ctx.font = '500 28px "Segoe UI", system-ui, sans-serif'
-  ctx.fillText('Dibuat dengan Prediction Bingo Maker', size / 2, size - 78)
+  ctx.font = '500 28px Inter, "Segoe UI", system-ui, sans-serif'
+  ctx.fillText('Prediction Bingo', size / 2, size - 78)
 
   const blob = await new Promise<Blob | null>((resolve) => {
     canvas.toBlob((value) => resolve(value), 'image/png')

@@ -1,15 +1,35 @@
 <!doctype html>
-<html lang="id" data-theme="dark">
+<html lang="id" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b1220" />
+    <meta name="theme-color" content="#FAF5E9" />
     <meta
       name="description"
       content="Buat kartu bingo prediksi untuk livestream, video, atau acara. Main, acak, bagikan link, dan unduh PNG."
     />
-    <title>Prediction Bingo Maker</title>
+    <title>Prediction Bingo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      try {
+        var raw = localStorage.getItem('prediction-bingo-v1')
+        var theme = 'light'
+        if (raw) {
+          var parsed = JSON.parse(raw)
+          if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light')) theme = parsed.theme
+        }
+        document.documentElement.dataset.theme = theme
+        document.documentElement.style.colorScheme = theme
+        var meta = document.querySelector('meta[name="theme-color"]')
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#211D18' : '#FAF5E9')
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

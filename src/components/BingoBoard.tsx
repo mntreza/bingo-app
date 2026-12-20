@@ -3,12 +3,15 @@ import type { AppMode, BingoCard, WinningLine } from '../types'
 import { displayText, effectiveChecked, isFreeCell, winningCellSet } from '../lib/bingo'
 import { fitNode } from '../lib/fitText'
 import { FittedText } from './FittedText'
+import { GoldenTrophy } from './GoldenTrophy'
+import { CheckIcon } from './Icons'
 
 interface BingoBoardProps {
   card: BingoCard
   checked: boolean[]
   mode: AppMode
   lines: WinningLine[]
+  celebratingCells?: Set<number>
   onToggle: (index: number) => void
   onEditCell: (index: number, value: string) => void
 }
@@ -58,10 +61,28 @@ function FittedTextarea({
   )
 }
 
-export function BingoBoard({ card, checked, mode, lines, onToggle, onEditCell }: BingoBoardProps) {
+export function BingoBoard({
+  card,
+  checked,
+  mode,
+  lines,
+  celebratingCells,
+  onToggle,
+  onEditCell,
+}: BingoBoardProps) {
   const marked = effectiveChecked(card, checked)
   const winners = winningCellSet(lines)
   const maxPx = maxFontForGrid(card.gridSize)
+  const winOrder = new Map<number, number>()
+  let order = 0
+  for (const line of lines) {
+    for (const index of line.cells) {
+      if (!winOrder.has(index)) {
+        winOrder.set(index, order)
+        order += 1
+      }
+    }
+  }
 
   return (
     <div className="board-shell">
@@ -75,20 +96,24 @@ export function BingoBoard({ card, checked, mode, lines, onToggle, onEditCell }:
         aria-label="Papan bingo prediksi"
       >
         {card.cells.map((_, index) => {
-          const free = isFreeCell(card, index)
+          const trophy = isFreeCell(card, index)
           const text = displayText(card, index)
           const isChecked = marked[index] ?? false
           const isWin = winners.has(index)
+          const isCelebrating = celebratingCells?.has(index) ?? false
+          const delay = winOrder.get(index) ?? 0
 
           if (mode === 'edit') {
             return (
               <label
                 key={index}
-                className={`bingo-cell edit-cell ${free ? 'is-free' : ''} ${isWin ? 'is-win' : ''}`}
+                className={`bingo-cell edit-cell ${trophy ? 'is-trophy' : ''} ${isWin ? 'is-win' : ''}`}
               >
-                <span className="sr-only">Kotak {index + 1}</span>
-                {free ? (
-                  <FittedText text="FREE" className="cell-label" maxPx={maxPx} />
+                <span className="sr-only">
+                  {trophy ? 'Kotak tengah Piala Emas, otomatis selesai dan tidak dapat diedit' : `Kotak ${index + 1}`}
+                </span>
+                {trophy ? (
+                  <GoldenTrophy className="trophy-mark" />
                 ) : (
                   <FittedTextarea
                     value={card.cells[index] ?? ''}
@@ -105,21 +130,34 @@ export function BingoBoard({ card, checked, mode, lines, onToggle, onEditCell }:
             <button
               key={index}
               type="button"
-              className={`bingo-cell play-cell ${isChecked ? 'is-checked' : ''} ${isWin ? 'is-win' : ''} ${free ? 'is-free' : ''}`}
+              className={`bingo-cell play-cell ${isChecked ? 'is-checked' : ''} ${isWin ? 'is-win' : ''} ${trophy ? 'is-trophy' : ''} ${isCelebrating ? 'is-celebrating' : ''}`}
+              style={isCelebrating ? { animationDelay: `${delay * 70}ms` } : undefined}
               aria-pressed={isChecked}
-              aria-label={`${text || `Kotak ${index + 1}`}${isChecked ? ', sudah ditandai' : ''}`}
+              aria-label={
+                trophy
+                  ? 'Kotak tengah Piala Emas, otomatis selesai dan tidak dapat dibatalkan'
+                  : `${text || `Kotak ${index + 1}`}${isChecked ? ', sudah ditandai' : ''}`
+              }
               onClick={() => onToggle(index)}
-              disabled={free}
+              disabled={trophy}
             >
-              <span className="stamp-slot" aria-hidden="true">
-                {isChecked ? <span className="stamp">✓</span> : null}
-              </span>
-              <FittedText
-                text={text || '—'}
-                className="cell-label"
-                maxPx={maxPx}
-                fitKey={isChecked ? 'checked' : 'open'}
-              />
+              {trophy ? (
+                <GoldenTrophy className="trophy-mark" />
+              ) : (
+                <>
+                  {isChecked ? (
+                    <span className="stamp" aria-hidden="true">
+                      <CheckIcon />
+                    </span>
+                  ) : null}
+                  <FittedText
+                    text={text || '—'}
+                    className="cell-label"
+                    maxPx={maxPx}
+                    fitKey={isChecked ? 'checked' : 'open'}
+                  />
+                </>
+              )}
             </button>
           )
         })}
