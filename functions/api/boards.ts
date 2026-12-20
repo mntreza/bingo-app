@@ -1,5 +1,8 @@
 import {
+  ensureBoardAuthColumns,
   generateBoardCode,
+  generateEditToken,
+  hashEditToken,
   isUniqueConstraintError,
   parseSavePayload,
   SAVE_LIMIT,
@@ -12,6 +15,8 @@ const MAX_CODE_ATTEMPTS = 8
 
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   try {
+    await ensureBoardAuthColumns(context.env.DB)
+
     const allowed = await enforceRateLimit(context.env.DB, `save:${clientIp(context.request)}`, SAVE_LIMIT)
     if (!allowed) {
       return errorResponse('Too many board saves from this network. Try again in a few minutes.', 429)
@@ -33,24 +38,11 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
 
     const hash = await snapshotHash(parsed.board)
-    if (parsed.creatorToken) {
-      const existing = await context.env.DB.prepare(
-        `SELECT code, created_at
-         FROM boards
-         WHERE creator_token = ? AND snapshot_hash = ?
-         LIMIT 1`,
-      )
-        .bind(parsed.creatorToken, hash)
-        .first<{ code: string; created_at: string }>()
-
-      if (existing) {
-        return jsonResponse({ code: existing.code, version: 1, createdAt: existing.created_at }, 200)
-      }
-    }
-
     const createdAt = new Date().toISOString()
     const cellsJson = JSON.stringify(parsed.board.cells)
     const checkedJson = JSON.stringify(parsed.board.checked)
+    const editToken = generateEditToken()
+    const editTokenHash = await hashEditToken(editToken)
 
     for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt += 1) {
       const code = generateBoardCode()
@@ -58,8 +50,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         await context.env.DB.prepare(
           `INSERT INTO boards (
              code, version, title, grid_size, free_center, cells_json, checked_json,
-             snapshot_hash, creator_token, created_at
-           ) VALUES (?, 1, ?, 5, 1, ?, ?, ?, ?, ?)`,
+             snapshot_hash, creator_token, created_at, edit_token_hash, updated_at
+           ) VALUES (?, 1, ?, 5, 1, ?, ?, ?, ?, ?, ?, ?)`,
         )
           .bind(
             code,
@@ -69,10 +61,15 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
             hash,
             parsed.creatorToken,
             createdAt,
+            editTokenHash,
+            createdAt,
           )
           .run()
 
-        return jsonResponse({ code, version: 1, createdAt }, 201)
+        return jsonResponse(
+          { code, version: 1, createdAt, updatedAt: createdAt, editToken },
+          201,
+        )
       } catch (error) {
         if (isUniqueConstraintError(error) && attempt < MAX_CODE_ATTEMPTS - 1) {
           continue
@@ -84,7 +81,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     return errorResponse('Unable to allocate a board code. Please try again.', 500)
   } catch (error) {
     console.error('POST /api/boards failed', error)
-    return errorResponse('Unable to save the board right now. Please try again.', 500)
+    return errorResponse('Failed to save the board. Please try again.', 500)
   }
 }
 

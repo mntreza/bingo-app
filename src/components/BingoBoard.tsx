@@ -422,7 +422,7 @@ export function BingoBoard({
           gridTemplateRows: `repeat(${card.gridSize}, minmax(0, 1fr))`,
         }}
         role="grid"
-        aria-label="Papan bingo prediksi"
+        aria-label="Prediction Bingo board"
       >
         {card.cells.map((_, index) => {
           const trophy = isFreeCell(card, index)
@@ -442,7 +442,7 @@ export function BingoBoard({
                 onPointerDown={trophy ? undefined : (event) => handlePointerDown(index, event)}
               >
                 <span className="sr-only">
-                  {trophy ? 'Kotak tengah Piala Emas, otomatis selesai dan tidak dapat diedit' : `Kotak ${index + 1}`}
+                  {trophy ? 'Golden Trophy center cell, automatically completed and locked' : `Cell ${index + 1}`}
                 </span>
                 {trophy ? (
                   <GoldenTrophy className="trophy-mark" />
@@ -451,7 +451,7 @@ export function BingoBoard({
                     <DragGrip />
                     <FittedTextarea
                       value={card.cells[index] ?? ''}
-                      placeholder={`Prediksi ${index + 1}`}
+                      placeholder="Enter your prediction"
                       maxPx={maxPx}
                       onChange={(value) => onEditCell(index, value)}
                     />
@@ -471,8 +471,8 @@ export function BingoBoard({
               aria-pressed={isChecked}
               aria-label={
                 trophy
-                  ? 'Kotak tengah Piala Emas, otomatis selesai dan tidak dapat dibatalkan'
-                  : `${text || `Kotak ${index + 1}`}${isChecked ? ', sudah ditandai' : ''}`
+                  ? 'Golden Trophy center cell, automatically completed and locked'
+                  : `${text || `Cell ${index + 1}`}${isChecked ? ', completed' : ''}`
               }
               onClick={() => {
                 if (suppressClickRef.current) {

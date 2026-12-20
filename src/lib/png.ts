@@ -218,19 +218,36 @@ function drawTrophyImage(
   ctx.drawImage(image, x + (size - drawWidth) / 2, y + (size - drawHeight) / 2, drawWidth, drawHeight)
 }
 
+export interface ExportStats {
+  completed: number
+  total: number
+  bingos: number
+}
+
 export async function renderBingoPng(
   card: BingoCard,
   checked: boolean[],
   lines: WinningLine[],
   theme: Theme,
+  stats?: ExportStats,
 ): Promise<Blob> {
   const palette = theme === 'dark' ? DARK : LIGHT
-  const size = 1600
+  const width = 1600
+  const outer = 56
+  const panelPad = 48
+  const gridSizePx = 1180
+  const gap = 16
+  const brandY = outer + panelPad + 28
+  const title = card.title.trim()
+  const titleBlock = title ? 86 : 0
+  const statsY = brandY + 58 + titleBlock
+  const gridTop = statsY + 52
+  const height = gridTop + gridSizePx + panelPad + outer
   const canvas = document.createElement('canvas')
-  canvas.width = size
-  canvas.height = size
+  canvas.width = width
+  canvas.height = height
   const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Canvas tidak tersedia')
+  if (!ctx) throw new Error('Canvas is not available')
 
   try {
     await document.fonts.ready
@@ -238,38 +255,43 @@ export async function renderBingoPng(
     // Continue with fallback fonts if the webfonts are unavailable.
   }
 
-  const bg = ctx.createLinearGradient(0, 0, 0, size)
+  const bg = ctx.createLinearGradient(0, 0, 0, height)
   bg.addColorStop(0, palette.bg)
   bg.addColorStop(1, palette.bgAccent)
   ctx.fillStyle = bg
-  ctx.fillRect(0, 0, size, size)
+  ctx.fillRect(0, 0, width, height)
 
-  roundRect(ctx, 48, 48, size - 96, size - 96, 40)
+  roundRect(ctx, outer, outer, width - outer * 2, height - outer * 2, 40)
   ctx.fillStyle = palette.panel
   ctx.fill()
   ctx.lineWidth = 3
   ctx.strokeStyle = palette.border
   ctx.stroke()
 
-  const title = card.title.trim() || 'Prediction Bingo'
-  ctx.fillStyle = palette.text
-  ctx.font = '700 64px Cinzel, "Palatino Linotype", Palatino, serif'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  const titleLines = wrapText(ctx, title, size - 220, 2)
-  titleLines.forEach((line, index) => {
-    ctx.fillText(line, size / 2, 130 + index * 70)
-  })
-
   ctx.fillStyle = palette.gold
-  ctx.font = '600 32px Inter, "Segoe UI", system-ui, sans-serif'
-  ctx.fillText(lines.length > 0 ? `BINGO × ${lines.length}` : 'Prediction Bingo', size / 2, 250)
+  ctx.font = '700 42px Cinzel, "Palatino Linotype", Palatino, serif'
+  ctx.fillText('Prediction Bingo', width / 2, brandY)
 
-  const gridTop = 300
-  const gridSizePx = 1180
-  const gap = 16
+  if (title) {
+    ctx.fillStyle = palette.text
+    ctx.font = '700 56px Cinzel, "Palatino Linotype", Palatino, serif'
+    const titleLines = wrapText(ctx, title, width - 240, 2)
+    titleLines.forEach((line, index) => {
+      ctx.fillText(line, width / 2, brandY + 62 + index * 62)
+    })
+  }
+
+  const completed = stats?.completed ?? 0
+  const total = stats?.total ?? card.cells.length
+  const bingos = stats?.bingos ?? lines.length
+  ctx.fillStyle = palette.muted
+  ctx.font = '600 30px Inter, "Segoe UI", system-ui, sans-serif'
+  ctx.fillText(`Predictions: ${completed}/${total}    Bingos: ${bingos}`, width / 2, statsY)
+
   const cell = (gridSizePx - gap * (card.gridSize - 1)) / card.gridSize
-  const originX = (size - gridSizePx) / 2
+  const originX = (width - gridSizePx) / 2
   const marked = effectiveChecked(card, checked)
   const winners = winningCellSet(lines)
   const maxLines = card.gridSize === 3 ? 5 : 4
@@ -336,14 +358,10 @@ export async function renderBingoPng(
     }
   }
 
-  ctx.fillStyle = palette.muted
-  ctx.font = '500 28px Inter, "Segoe UI", system-ui, sans-serif'
-  ctx.fillText('Prediction Bingo', size / 2, size - 78)
-
   const blob = await new Promise<Blob | null>((resolve) => {
     canvas.toBlob((value) => resolve(value), 'image/png')
   })
-  if (!blob) throw new Error('Gagal membuat PNG')
+  if (!blob) throw new Error('Failed to export the image.')
   return blob
 }
 

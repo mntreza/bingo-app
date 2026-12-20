@@ -1,21 +1,21 @@
 # Prediction Bingo
 
-Aplikasi web statis untuk membuat kartu **bingo prediksi** saat menonton livestream, video, atau acara. Tidak perlu backend atau login.
+A static web app for building a **prediction bingo** board while watching a livestream, video, or event. Boards can be saved to Cloudflare D1 and reloaded with an 8-character code.
 
-## Fitur
+## Features
 
-- Edit kartu: judul, ukuran grid `3×3` / `4×4` / `5×5`, Piala Emas di kotak tengah, edit per kotak, dan tempel prediksi massal
-- Mode Main: tandai kotak, deteksi BINGO (baris, kolom, diagonal), reset tanda
-- Acak posisi prediksi
-- Bagikan lewat tautan terkompresi dan unduh PNG
-- Simpan papan ke kode 8 karakter, bagikan tautan `/?board=CODE`, dan muat ulang dari perangkat lain
-- Seret kotak prediksi untuk menyusun ulang; Piala Emas di tengah tetap terkunci
-- Mode terang default untuk pengguna baru, plus mode gelap; preferensi tema tersimpan
-- Progres tersimpan di `localStorage`
+- Edit the board title, grid size `3×3` / `4×4` / `5×5`, Golden Trophy center cell, per-cell predictions, and bulk paste
+- Play mode: mark cells, detect BINGO lines, reset marks
+- Shuffle prediction positions; the Golden Trophy stays locked
+- Save a board once, then keep updating the same code
+- Load a board from a code or `/?board=CODE`
+- Drag and drop to rearrange predictions
+- Export a standalone PNG with top branding only
+- Desktop two-column layout, fullscreen mode, light/dark theme, and `localStorage` progress
 
-Kartu lama yang memakai kotak tengah `FREE` tetap kompatibel: kotak itu ditampilkan sebagai Piala Emas.
+Older cards that used a `FREE` center cell still display as the Golden Trophy.
 
-## Pengembangan
+## Development
 
 ```bash
 npm install
@@ -28,34 +28,34 @@ npm run dev
 npm run build
 ```
 
-Hasil build ada di folder `dist/`.
+The production build is written to `dist/`.
 
-## Deploy ke Cloudflare
-
-Proyek ini siap untuk **Cloudflare Workers Static Assets** dan **Cloudflare Pages**.
-
-### Workers Static Assets
-
-```bash
-npm run build
-npx wrangler deploy
-```
-
-Konfigurasi ada di `wrangler.jsonc` (`assets.directory` mengarah ke `./dist`).
-
-### Cloudflare Pages
+## Deploy to Cloudflare Pages
 
 - Build command: `npm run build`
 - Output directory: `dist`
 
-File `public/_redirects` menjaga fallback SPA jika dipasang di Pages.
+`public/_redirects` keeps the SPA fallback on Pages.
 
-Pages Functions di `functions/api/boards.ts` dan `functions/api/boards/[code].ts` menyimpan snapshot papan di D1 (`DB` → `bingo-boards`). Skema ada di `migrations/0001_create_boards.sql`.
+Pages Functions in `functions/api/boards.ts` and `functions/api/boards/[code].ts` store board snapshots in D1 (`DB` → `bingo-boards`). Schema files live in `migrations/`.
 
-Untuk mencoba API secara lokal:
+### Production D1 migration
+
+Run these statements on the production `bingo-boards` database before or during deploy:
+
+```sql
+ALTER TABLE boards ADD COLUMN edit_token_hash TEXT;
+ALTER TABLE boards ADD COLUMN updated_at TEXT;
+UPDATE boards SET updated_at = created_at WHERE updated_at IS NULL OR updated_at = '';
+```
+
+Existing rows stay readable. Boards created before this change have a `NULL` `edit_token_hash`, so they can be loaded by code but cannot be overwritten.
+
+To try the API locally:
 
 ```bash
 npm run build
 npx wrangler d1 execute bingo-boards --local --file migrations/0001_create_boards.sql
+npx wrangler d1 execute bingo-boards --local --file migrations/0002_board_edit_auth.sql
 npx wrangler pages dev dist
 ```

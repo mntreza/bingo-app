@@ -13,6 +13,8 @@ export interface PersistedState extends BingoCard {
   checked: boolean[]
   mode: AppMode
   theme: Theme
+  boardCode: string
+  updatedAt: string
 }
 
 export interface WinningLine {

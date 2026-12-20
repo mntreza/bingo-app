@@ -45,8 +45,17 @@ class MockStatement {
 
   async run() {
     const sql = this.sql
+    if (sql.startsWith('ALTER TABLE boards ADD COLUMN edit_token_hash')) {
+      this.db.columns.add('edit_token_hash')
+      return { results: [], success: true, meta: { changes: 0 } }
+    }
+    if (sql.startsWith('ALTER TABLE boards ADD COLUMN updated_at')) {
+      this.db.columns.add('updated_at')
+      return { results: [], success: true, meta: { changes: 0 } }
+    }
+
     if (sql.startsWith('INSERT INTO boards')) {
-      const [code, title, cellsJson, checkedJson, hash, creatorToken, createdAt] = this.values
+      const [code, title, cellsJson, checkedJson, hash, creatorToken, createdAt, editTokenHash, updatedAt] = this.values
       if (this.db.failNextInsertUnique) {
         this.db.failNextInsertUnique = false
         throw new Error('UNIQUE constraint failed: boards.code')
@@ -65,8 +74,32 @@ class MockStatement {
         snapshot_hash: hash,
         creator_token: creatorToken,
         created_at: createdAt,
+        edit_token_hash: editTokenHash ?? null,
+        updated_at: updatedAt ?? createdAt,
       })
       this.db.insertCount += 1
+      return { results: [], success: true, meta: { changes: 1 } }
+    }
+
+    if (sql.startsWith('UPDATE boards SET updated_at = created_at')) {
+      for (const row of this.db.boards.values()) {
+        if (!row.updated_at) row.updated_at = row.created_at
+      }
+      return { results: [], success: true, meta: { changes: this.db.boards.size } }
+    }
+
+    if (sql.startsWith('UPDATE boards SET title')) {
+      const [title, cellsJson, checkedJson, hash, updatedAt, code, editTokenHash] = this.values
+      const row = this.db.boards.get(code)
+      if (!row || row.edit_token_hash !== editTokenHash) {
+        return { results: [], success: true, meta: { changes: 0 } }
+      }
+      row.title = title
+      row.cells_json = cellsJson
+      row.checked_json = checkedJson
+      row.snapshot_hash = hash
+      row.updated_at = updatedAt
+      this.db.updateCount += 1
       return { results: [], success: true, meta: { changes: 1 } }
     }
 
@@ -88,6 +121,9 @@ class MockStatement {
 
   async #select() {
     const sql = this.sql
+    if (sql.startsWith('PRAGMA table_info(boards)')) {
+      return [...this.db.columns].map((name) => ({ name }))
+    }
     if (sql.startsWith('SELECT count, window_start FROM rate_limits')) {
       const row = this.db.rateLimits.get(this.values[0])
       return row ? [{ count: row.count, window_start: row.window_start }] : []
@@ -95,13 +131,6 @@ class MockStatement {
     if (sql.includes('FROM boards') && sql.includes('WHERE code')) {
       const row = this.db.boards.get(this.values[0])
       return row ? [row] : []
-    }
-    if (sql.includes('FROM boards') && sql.includes('WHERE creator_token')) {
-      const [token, hash] = this.values
-      return [...this.db.boards.values()]
-        .filter((row) => row.creator_token === token && row.snapshot_hash === hash)
-        .slice(0, 1)
-        .map((row) => ({ code: row.code, created_at: row.created_at }))
     }
     throw new Error(`Unhandled select SQL: ${sql}`)
   }
@@ -113,6 +142,21 @@ class MockD1 {
     this.rateLimits = new Map()
     this.failNextInsertUnique = false
     this.insertCount = 0
+    this.updateCount = 0
+    this.columns = new Set([
+      'code',
+      'version',
+      'title',
+      'grid_size',
+      'free_center',
+      'cells_json',
+      'checked_json',
+      'snapshot_hash',
+      'creator_token',
+      'created_at',
+      'edit_token_hash',
+      'updated_at',
+    ])
   }
 
   prepare(sql) {
@@ -148,7 +192,7 @@ async function loadHandlers() {
     stdin: {
       contents: `
         export { onRequestPost } from './functions/api/boards.ts'
-        export { onRequestGet } from './functions/api/boards/[code].ts'
+        export { onRequestGet, onRequestPut } from './functions/api/boards/[code].ts'
       `,
       resolveDir: process.cwd(),
       sourcefile: 'test-entry.ts',
@@ -184,8 +228,22 @@ async function getBoard(handler, db, code, ip = '203.0.113.10') {
   return readJson(await handler(createContext({ db, request, params: { code } })))
 }
 
+async function putBoard(handler, db, code, payload, token, ip = '203.0.113.10') {
+  const headers = {
+    'content-type': 'application/json',
+    'CF-Connecting-IP': ip,
+  }
+  if (token) headers['X-Board-Edit-Token'] = token
+  const request = new Request(`https://bingo.test/api/boards/${code}`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify(payload),
+  })
+  return readJson(await handler(createContext({ db, request, params: { code } })))
+}
+
 async function main() {
-  const { onRequestPost, onRequestGet, cleanup } = await loadHandlers()
+  const { onRequestPost, onRequestGet, onRequestPut, cleanup } = await loadHandlers()
   const results = []
 
   try {
@@ -195,7 +253,9 @@ async function main() {
       assert(saved.status === 201, `expected 201, got ${saved.status}`)
       assert(CODE_PATTERN.test(saved.body.code), `code ${saved.body.code} is not in the safe alphabet`)
       assert(!/[O0I1]/.test(saved.body.code), 'code contains ambiguous characters')
-      results.push('creates an 8-character unambiguous board code')
+      assert(typeof saved.body.editToken === 'string' && saved.body.editToken.length >= 32, 'POST must return an edit token')
+      assert(!('edit_token_hash' in saved.body), 'POST must not leak the stored token hash')
+      results.push('creates an 8-character unambiguous board code and edit token')
     }
 
     {
@@ -210,22 +270,54 @@ async function main() {
     {
       const db = new MockD1()
       const first = await postBoard(onRequestPost, db, sampleBoard())
-      const second = await postBoard(onRequestPost, db, sampleBoard())
-      assert(first.status === 201 && second.status === 200, 'identical snapshot should reuse the existing code')
-      assert(first.body.code === second.body.code, 'deduped save should return the original code')
-      assert(db.boards.size === 1, 'deduped save should not insert a second row')
-      results.push('reuses the same code for an identical snapshot from the same creatorToken')
+      const modified = sampleBoard({ title: 'Launch Night Updated', expectedUpdatedAt: first.body.updatedAt })
+      modified.cells[0] = 'Changed prediction'
+      const updated = await putBoard(onRequestPut, db, first.body.code, modified, first.body.editToken)
+      assert(updated.status === 200, `authorized update expected 200, got ${updated.status}`)
+      assert(updated.body.code === first.body.code, 'update must reuse the same board code')
+      assert(db.boards.size === 1, 'update must not insert a second row')
+      assert(db.updateCount === 1, 'update should write the existing row in place')
+      const loaded = await getBoard(onRequestGet, db, first.body.code)
+      assert(loaded.body.title === 'Launch Night Updated', 'updated title should persist')
+      assert(loaded.body.cells[0] === 'Changed prediction', 'updated prediction should persist')
+      results.push('updates an existing board in place with the same code')
     }
 
     {
       const db = new MockD1()
       const first = await postBoard(onRequestPost, db, sampleBoard())
-      const modified = sampleBoard()
-      modified.cells[0] = 'Changed prediction'
-      const second = await postBoard(onRequestPost, db, modified)
-      assert(second.status === 201, 'modified board should create a new snapshot')
-      assert(first.body.code !== second.body.code, 'modified board should receive a new code')
-      results.push('issues a new code when the same creator saves a modified board')
+      const denied = await putBoard(onRequestPut, db, first.body.code, sampleBoard({ title: 'Hijack' }), null)
+      assert(denied.status === 403, `missing token expected 403, got ${denied.status}`)
+      assert(denied.body.error === 'You do not have permission to update this board.', '403 message must match the spec')
+      const wrong = await putBoard(onRequestPut, db, first.body.code, sampleBoard({ title: 'Hijack' }), '00'.repeat(32))
+      assert(wrong.status === 403, `wrong token expected 403, got ${wrong.status}`)
+      const loaded = await getBoard(onRequestGet, db, first.body.code)
+      assert(loaded.body.title === 'Launch Night', 'unauthorized update must not change the board')
+      results.push('rejects updates without a valid edit token')
+    }
+
+    {
+      const db = new MockD1()
+      db.boards.set('ABCDEFGH', {
+        code: 'ABCDEFGH',
+        version: 1,
+        title: 'Legacy Board',
+        grid_size: 5,
+        free_center: 1,
+        cells_json: JSON.stringify(sampleBoard().cells),
+        checked_json: JSON.stringify(sampleBoard().checked),
+        snapshot_hash: 'abc',
+        creator_token: 'legacy-token',
+        created_at: new Date().toISOString(),
+        edit_token_hash: null,
+        updated_at: new Date().toISOString(),
+      })
+      const loaded = await getBoard(onRequestGet, db, 'ABCDEFGH')
+      assert(loaded.status === 200, 'legacy boards must remain readable')
+      const denied = await putBoard(onRequestPut, db, 'ABCDEFGH', sampleBoard({ title: 'Nope' }), '11'.repeat(32))
+      assert(denied.status === 403, `legacy overwrite expected 403, got ${denied.status}`)
+      assert(denied.body.error === 'You do not have permission to update this board.', 'legacy 403 message must match')
+      results.push('keeps legacy boards readable and rejects overwrites when edit_token_hash is NULL')
     }
 
     {
@@ -242,6 +334,7 @@ async function main() {
       assert(loaded.body.cells[0] === 'Hello World', `cell was not sanitized: ${loaded.body.cells[0]}`)
       assert(loaded.body.checked[12] === true, 'Golden Trophy center must stay active')
       assert(!('creatorToken' in loaded.body) && !('creator_token' in loaded.body), 'GET must not leak creator token')
+      assert(!('editToken' in loaded.body) && !('edit_token_hash' in loaded.body), 'GET must not leak edit credentials')
       results.push('sanitizes title/predictions and normalizes board codes')
     }
 
@@ -256,8 +349,10 @@ async function main() {
       const db = new MockD1()
       const missing = await getBoard(onRequestGet, db, 'B7K9X2MA')
       assert(missing.status === 404, `missing board expected 404, got ${missing.status}`)
+      assert(missing.body.error === 'Board not found.', 'missing board message must be English and specific')
       const bad = await getBoard(onRequestGet, db, 'BADCODE!')
       assert(bad.status === 400, `invalid code expected 400, got ${bad.status}`)
+      assert(bad.body.error === 'Invalid board code.', 'invalid code message must match the spec')
       results.push('returns 404 for unknown codes and 400 for invalid formats')
     }
 
@@ -274,6 +369,8 @@ async function main() {
         snapshot_hash: 'abc',
         creator_token: null,
         created_at: new Date().toISOString(),
+        edit_token_hash: null,
+        updated_at: new Date().toISOString(),
       })
       const unsupported = await getBoard(onRequestGet, db, 'ABCDEFGH')
       assert(unsupported.status === 422, `unsupported version expected 422, got ${unsupported.status}`)

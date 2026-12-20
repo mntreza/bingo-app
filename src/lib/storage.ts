@@ -1,5 +1,6 @@
 import type { AppMode, BingoCard, GridSize, PersistedState, Theme } from '../types'
 import { cellCount, emptyChecked, isOddGrid } from './bingo'
+import { isValidBoardCode, normalizeBoardCodeInput } from './boardCodes'
 import { createStarterCard } from './template'
 
 const STORAGE_KEY = 'prediction-bingo-v1'
@@ -39,6 +40,8 @@ export function defaultState(): PersistedState {
     checked: emptyChecked(card.gridSize, card.freeCenter),
     mode: 'play',
     theme: 'light',
+    boardCode: '',
+    updatedAt: '',
   }
 }
 
@@ -55,11 +58,17 @@ export function loadState(): PersistedState {
     if (card.freeCenter && isOddGrid(card.gridSize)) {
       checked[Math.floor(checked.length / 2)] = true
     }
+    const boardCode =
+      typeof parsed.boardCode === 'string' && isValidBoardCode(normalizeBoardCodeInput(parsed.boardCode))
+        ? normalizeBoardCodeInput(parsed.boardCode)
+        : ''
     return {
       ...card,
       checked,
       mode: isMode(parsed.mode) ? parsed.mode : 'play',
       theme: isTheme(parsed.theme) ? parsed.theme : 'light',
+      boardCode,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
     }
   } catch {
     return defaultState()

@@ -1,22 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BingoBoard } from './components/BingoBoard'
 import { ConfirmDialog } from './components/ConfirmDialog'
-import {
-  DownloadIcon,
-  EmblemIcon,
-  FolderIcon,
-  GamepadIcon,
-  LinkIcon,
-  MoonIcon,
-  PencilIcon,
-  ResetIcon,
-  SaveIcon,
-  ShuffleIcon,
-  SunIcon,
-  TrophyIcon,
-} from './components/Icons'
-import { LoadBoardModal, type LoadProgressMode } from './components/LoadBoardModal'
-import { SaveBoardModal } from './components/SaveBoardModal'
+import { ControlPanel } from './components/ControlPanel'
+import { CompressIcon, EmblemIcon, GamepadIcon, MoonIcon, PencilIcon, ResetIcon, SunIcon } from './components/Icons'
+import { LoadBoardModal } from './components/LoadBoardModal'
 import {
   bulkTextToCells,
   cellsToBulkText,
@@ -35,23 +22,19 @@ import {
 } from './lib/bingo'
 import { isValidBoardCode, readBoardQuery } from './lib/boardCodes'
 import { createBoardSnapshot, snapshotsEqual, type BoardSnapshot } from './lib/boardSnapshot'
-import { loadBoard, saveBoard, userFacingBoardError } from './lib/boardsApi'
+import { loadBoard, saveBoard, updateBoard, userFacingBoardError } from './lib/boardsApi'
 import { copyText } from './lib/clipboard'
 import { getCreatorToken } from './lib/creatorToken'
+import { getEditToken, setEditToken } from './lib/editTokens'
 import { downloadBlob, pngFilename, renderBingoPng } from './lib/png'
-import { buildShareUrl, decodeCard, readSharePayload } from './lib/share'
+import { decodeCard, readSharePayload } from './lib/share'
 import { loadState, saveState } from './lib/storage'
-import { starterCells } from './lib/template'
+import { createStarterCard, starterCells } from './lib/template'
 import type { AppMode, GridSize, Theme } from './types'
 
 interface ToastState {
   id: number
   message: string
-}
-
-interface PendingLoad {
-  code: string
-  mode: LoadProgressMode
 }
 
 function prefersReducedMotion(): boolean {
@@ -64,6 +47,18 @@ function hapticTap() {
   }
 }
 
+function formatSavedAt(value: string): string | null {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return `Last saved ${date.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })}`
+}
+
 export default function App() {
   const initial = useMemo(() => loadState(), [])
   const [title, setTitle] = useState(initial.title)
@@ -74,6 +69,8 @@ export default function App() {
   const [checked, setChecked] = useState(initial.checked)
   const [mode, setMode] = useState<AppMode>(initial.mode)
   const [theme, setTheme] = useState<Theme>(initial.theme)
+  const [boardCode, setBoardCode] = useState(initial.boardCode)
+  const [updatedAt, setUpdatedAt] = useState(initial.updatedAt)
   const [bulkDraft, setBulkDraft] = useState(() =>
     cellsToBulkText({
       title: initial.title,
@@ -85,9 +82,9 @@ export default function App() {
   const [bulkFocused, setBulkFocused] = useState(false)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [banner, setBanner] = useState<string | null>(() => {
-    const boardCode = readBoardQuery()
-    if (boardCode !== null && !isValidBoardCode(boardCode)) {
-      return 'That shared board code is invalid. Your current Bingo Board was left unchanged.'
+    const queryCode = readBoardQuery()
+    if (queryCode !== null && !isValidBoardCode(queryCode)) {
+      return 'Invalid board code.'
     }
     return null
   })
@@ -95,15 +92,16 @@ export default function App() {
   const [celebratingCells, setCelebratingCells] = useState<Set<number>>(new Set())
   const [resetOpen, setResetOpen] = useState(false)
   const [clearOpen, setClearOpen] = useState(false)
-  const [saveOpen, setSaveOpen] = useState(false)
-  const [savedCode, setSavedCode] = useState('')
+  const [newBoardOpen, setNewBoardOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [loadOpen, setLoadOpen] = useState(false)
   const [loadSession, setLoadSession] = useState(0)
   const [loadingBoard, setLoadingBoard] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [replaceOpen, setReplaceOpen] = useState(false)
-  const [pendingLoad, setPendingLoad] = useState<PendingLoad | null>(null)
+  const [pendingLoad, setPendingLoad] = useState<string | null>(null)
+  const [fullscreen, setFullscreen] = useState(false)
   const previousLineIds = useRef<Set<string> | null>(null)
   const [baselineSnapshot, setBaselineSnapshot] = useState<BoardSnapshot>(() =>
     createBoardSnapshot(
@@ -117,6 +115,9 @@ export default function App() {
     ),
   )
   const savingLock = useRef(false)
+  const exportingLock = useRef(false)
+  const shellRef = useRef<HTMLDivElement>(null)
+  const fullscreenFallback = useRef(false)
 
   const card = useMemo(
     () => ({ title, gridSize, freeCenter, cells }),
@@ -132,6 +133,8 @@ export default function App() {
   const bulkValue = bulkFocused ? bulkDraft : cellsToBulkText(card)
   const currentSnapshot = useMemo(() => createBoardSnapshot(card, checked), [card, checked])
   const hasUnsavedChanges = !snapshotsEqual(currentSnapshot, baselineSnapshot)
+  const saveStatus = boardCode && !hasUnsavedChanges ? 'saved' : 'unsaved'
+  const lastSavedLabel = boardCode ? formatSavedAt(updatedAt) : null
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -141,26 +144,36 @@ export default function App() {
   }, [theme])
 
   useEffect(() => {
-    saveState({ title, gridSize, freeCenter: freeCenterPreferred, cells, checked, mode, theme })
-  }, [title, gridSize, freeCenterPreferred, cells, checked, mode, theme])
+    saveState({
+      title,
+      gridSize,
+      freeCenter: freeCenterPreferred,
+      cells,
+      checked,
+      mode,
+      theme,
+      boardCode,
+      updatedAt,
+    })
+  }, [title, gridSize, freeCenterPreferred, cells, checked, mode, theme, boardCode, updatedAt])
 
   useEffect(() => {
     let cancelled = false
-    const boardCode = readBoardQuery()
-    if (boardCode !== null) {
-      if (!isValidBoardCode(boardCode)) {
+    const queryCode = readBoardQuery()
+    if (queryCode !== null) {
+      if (!isValidBoardCode(queryCode)) {
         return
       }
 
-      void loadBoard(boardCode)
+      void loadBoard(queryCode)
         .then((shared) => {
           if (cancelled) return
-          applyLoadedBoard(shared, 'fresh')
-          setToast({ id: Date.now(), message: 'Shared Bingo Board loaded. Predictions start unchecked.' })
+          applyLoadedBoard(shared)
+          setToast({ id: Date.now(), message: 'Board loaded successfully.' })
         })
         .catch((error: unknown) => {
           if (cancelled) return
-          setBanner(`${userFacingBoardError(error)} Your current Bingo Board was left unchanged.`)
+          setBanner(userFacingBoardError(error, 'load'))
         })
 
       return () => {
@@ -184,9 +197,11 @@ export default function App() {
       const nextChecked = emptyChecked(shared.gridSize, shared.freeCenter)
       setChecked(nextChecked)
       setMode('play')
+      setBoardCode('')
+      setUpdatedAt('')
       previousLineIds.current = new Set()
       setBaselineSnapshot(createBoardSnapshot(shared, nextChecked))
-      setToast({ id: Date.now(), message: 'Kartu dari tautan dimuat. Silakan main atau acak urutannya.' })
+      setToast({ id: Date.now(), message: 'Board loaded successfully.' })
     })
 
     return () => {
@@ -214,7 +229,7 @@ export default function App() {
     setCelebrate(true)
     setToast({
       id: Date.now(),
-      message: currentIds.size === 1 ? 'BINGO! Satu garis lengkap.' : `BINGO! ${currentIds.size} garis lengkap.`,
+      message: currentIds.size === 1 ? 'BINGO! One line is complete.' : `BINGO! ${currentIds.size} lines are complete.`,
     })
     const duration = prefersReducedMotion() ? 700 : 1800
     const timer = window.setTimeout(() => {
@@ -230,22 +245,51 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
+  useEffect(() => {
+    function onFullscreenChange() {
+      if (document.fullscreenElement) {
+        fullscreenFallback.current = false
+        setFullscreen(true)
+        return
+      }
+      if (!fullscreenFallback.current) {
+        setFullscreen(false)
+      }
+    }
+
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      if (!fullscreen && !document.fullscreenElement && !fullscreenFallback.current) return
+      event.preventDefault()
+      void exitFullscreen()
+    }
+
+    document.addEventListener('fullscreenchange', onFullscreenChange)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [fullscreen])
+
   function showToast(message: string) {
     setToast({ id: Date.now(), message })
   }
 
-  function applyLoadedBoard(
-    shared: { title: string; gridSize: GridSize; freeCenter: boolean; cells: string[]; checked: boolean[] },
-    loadMode: LoadProgressMode,
-  ) {
-    const nextChecked =
-      loadMode === 'resume'
-        ? shared.checked.map((value, index) =>
-            shared.freeCenter && isOddGrid(shared.gridSize) && index === Math.floor(shared.cells.length / 2)
-              ? true
-              : Boolean(value),
-          )
-        : emptyChecked(shared.gridSize, shared.freeCenter)
+  function applyLoadedBoard(shared: {
+    code: string
+    title: string
+    gridSize: GridSize
+    freeCenter: boolean
+    cells: string[]
+    checked: boolean[]
+    updatedAt: string
+  }) {
+    const nextChecked = shared.checked.map((value, index) =>
+      shared.freeCenter && isOddGrid(shared.gridSize) && index === Math.floor(shared.cells.length / 2)
+        ? true
+        : Boolean(value),
+    )
 
     setTitle(shared.title)
     setGridSize(shared.gridSize)
@@ -253,6 +297,8 @@ export default function App() {
     setCells(shared.cells)
     setChecked(nextChecked)
     setMode('play')
+    setBoardCode(shared.code)
+    setUpdatedAt(shared.updatedAt)
     previousLineIds.current = new Set()
     setBaselineSnapshot(
       createBoardSnapshot(
@@ -265,6 +311,10 @@ export default function App() {
         nextChecked,
       ),
     )
+    const url = new URL(window.location.href)
+    url.searchParams.set('board', shared.code)
+    url.hash = ''
+    window.history.replaceState(null, '', url)
   }
 
   function switchMode(next: AppMode) {
@@ -323,37 +373,67 @@ export default function App() {
 
   function handleShuffle() {
     setCells(shuffleCells(card))
-    showToast('Posisi prediksi sudah diacak.')
+    showToast('Predictions shuffled.')
   }
 
   function handleReset() {
     setChecked(emptyChecked(gridSize, freeCenter))
     previousLineIds.current = new Set()
     setResetOpen(false)
-    showToast('Semua tanda sudah direset.')
+    showToast('Board reset.')
   }
 
   function handleClearAll() {
     setCells(Array.from({ length: gridSize * gridSize }, () => ''))
     setChecked(emptyChecked(gridSize, freeCenter))
     setClearOpen(false)
-    showToast('Semua prediksi dikosongkan.')
+    showToast('All predictions cleared.')
   }
 
-  async function handleCopyLink() {
-    const url = await buildShareUrl(card)
+  function startNewBoard() {
+    const starter = createStarterCard()
+    const nextChecked = emptyChecked(starter.gridSize, starter.freeCenter)
+    setTitle(starter.title)
+    setGridSize(starter.gridSize)
+    setFreeCenterPreferred(starter.freeCenter)
+    setCells(starter.cells)
+    setChecked(nextChecked)
+    setMode('play')
+    setBoardCode('')
+    setUpdatedAt('')
+    previousLineIds.current = new Set()
+    setBaselineSnapshot(createBoardSnapshot(starter, nextChecked))
+    setNewBoardOpen(false)
+    const url = new URL(window.location.href)
+    url.searchParams.delete('board')
+    url.hash = ''
     window.history.replaceState(null, '', url)
-    const ok = await copyText(url)
-    showToast(ok ? 'Link kartu berhasil disalin.' : 'Gagal menyalin. Salin URL dari address bar.')
+    showToast('New board started.')
+  }
+
+  async function handleCopyCode() {
+    if (!boardCode) return
+    const ok = await copyText(boardCode)
+    showToast(ok ? 'Board code copied to clipboard.' : 'Failed to copy the board code.')
   }
 
   async function handleDownloadPng() {
+    if (exportingLock.current) return
+    exportingLock.current = true
+    setExporting(true)
     try {
-      const blob = await renderBingoPng(card, checked, mode === 'play' ? lines : [], theme)
+      const blob = await renderBingoPng(card, checked, mode === 'play' ? lines : [], theme, {
+        completed: completedPredictions,
+        total: totalPredictions,
+        bingos: bingoCount,
+      })
       downloadBlob(blob, pngFilename(title))
-      showToast('PNG kartu bingo sedang diunduh.')
+      showToast('Image exported successfully.')
     } catch {
-      showToast('Gagal membuat PNG. Coba lagi di browser ini.')
+      showToast('Failed to export the image.')
+    } finally {
+      exportingLock.current = false
+      setExporting(false)
     }
   }
 
@@ -367,133 +447,193 @@ export default function App() {
     savingLock.current = true
     setSaving(true)
     try {
-      const result = await saveBoard({
-        version: 1,
+      const payload = {
+        version: 1 as const,
         title,
-        gridSize: 5,
-        freeCenter: true,
+        gridSize: 5 as const,
+        freeCenter: true as const,
         cells,
         checked,
         creatorToken: getCreatorToken(),
-      })
-      setBaselineSnapshot(createBoardSnapshot(card, checked))
-      setSavedCode(result.code)
-      setSaveOpen(true)
+        expectedUpdatedAt: boardCode && updatedAt ? updatedAt : undefined,
+      }
+
+      if (boardCode) {
+        const result = await updateBoard(boardCode, payload, getEditToken(boardCode))
+        setUpdatedAt(result.updatedAt)
+        setBaselineSnapshot(createBoardSnapshot(card, checked))
+        showToast('Changes saved successfully.')
+      } else {
+        const result = await saveBoard(payload)
+        if (result.editToken) setEditToken(result.code, result.editToken)
+        setBoardCode(result.code)
+        setUpdatedAt(result.updatedAt)
+        setBaselineSnapshot(createBoardSnapshot(card, checked))
+        const url = new URL(window.location.href)
+        url.searchParams.set('board', result.code)
+        window.history.replaceState(null, '', url)
+        showToast('Board saved successfully.')
+      }
     } catch (error) {
-      showToast(userFacingBoardError(error))
+      showToast(userFacingBoardError(error, 'save'))
     } finally {
       savingLock.current = false
       setSaving(false)
     }
   }
 
-  async function executeLoad(code: string, loadMode: LoadProgressMode) {
+  async function executeLoad(code: string) {
     setLoadingBoard(true)
     setLoadError(null)
     try {
       const shared = await loadBoard(code)
-      applyLoadedBoard(shared, loadMode)
+      applyLoadedBoard(shared)
       setLoadOpen(false)
       setReplaceOpen(false)
       setPendingLoad(null)
-      showToast(loadMode === 'resume' ? 'Bingo Board loaded with saved progress.' : 'Bingo Board loaded. Start fresh.')
+      showToast('Board loaded successfully.')
     } catch (error) {
-      setLoadError(userFacingBoardError(error))
+      setLoadError(userFacingBoardError(error, 'load'))
+      setReplaceOpen(false)
+      setPendingLoad(null)
       setLoadOpen(true)
     } finally {
       setLoadingBoard(false)
     }
   }
 
-  function handleLoadRequest(code: string, loadMode: LoadProgressMode) {
+  function handleLoadRequest(code: string) {
     if (hasUnsavedChanges) {
-      setPendingLoad({ code, mode: loadMode })
+      setPendingLoad(code)
       setReplaceOpen(true)
       return
     }
-    void executeLoad(code, loadMode)
+    void executeLoad(code)
+  }
+
+  async function enterFullscreen() {
+    const node = shellRef.current
+    try {
+      if (node && typeof node.requestFullscreen === 'function') {
+        await node.requestFullscreen()
+        fullscreenFallback.current = false
+        setFullscreen(true)
+        return
+      }
+    } catch {
+      // Fall through to the in-page overlay when the Fullscreen API is blocked.
+    }
+    fullscreenFallback.current = true
+    setFullscreen(true)
+  }
+
+  async function exitFullscreen() {
+    fullscreenFallback.current = false
+    setFullscreen(false)
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen()
+      } catch {
+        // Overlay state is already cleared.
+      }
+    }
   }
 
   return (
-    <div className={`app-shell ${celebrate ? 'is-celebrating' : ''}`}>
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-emblem" aria-hidden="true">
-            <EmblemIcon />
-          </span>
-          <h1>Prediction Bingo</h1>
+    <div
+      ref={shellRef}
+      className={`app-shell ${celebrate ? 'is-celebrating' : ''} ${fullscreen ? 'is-fullscreen' : ''}`}
+    >
+      {fullscreen ? (
+        <div className="fullscreen-bar">
+          <button type="button" className="btn secondary compact-btn" onClick={() => void exitFullscreen()}>
+            <CompressIcon className="btn-icon" />
+            Exit Fullscreen
+          </button>
         </div>
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
-          aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-        >
-          {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-        </button>
-      </header>
-      <div className="header-rule" aria-hidden="true" />
+      ) : (
+        <>
+          <header className="topbar">
+            <div className="brand">
+              <span className="brand-emblem" aria-hidden="true">
+                <EmblemIcon />
+              </span>
+              <h1>Prediction Bingo</h1>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            >
+              {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+            </button>
+          </header>
+          <div className="header-rule" aria-hidden="true" />
+        </>
+      )}
 
-      {banner ? (
+      {banner && !fullscreen ? (
         <div className="error-banner" role="alert">
           <p>{banner}</p>
           <button type="button" className="banner-dismiss" onClick={() => setBanner(null)}>
-            Dismiss
+            Close
           </button>
         </div>
       ) : null}
 
       <main className="layout">
-        <section className="board-column">
-          <div className="card-heading">
-            <h2 className="board-title">{title.trim() || 'Kartu tanpa judul'}</h2>
-            {mode === 'play' ? (
-              <div className="stats-block">
-                <div className="stats-row">
-                  <p>
-                    Predictions: {completedPredictions}/{totalPredictions}
-                  </p>
-                  <p className={`bingo-stat ${bingoCount > 0 ? 'is-hot' : ''} ${celebrate ? 'is-bump' : ''}`} aria-live="polite">
-                    <TrophyIcon className="stat-trophy" />
-                    Bingo: {bingoCount}
-                  </p>
-                </div>
-                <div
-                  className="progress-track"
-                  role="progressbar"
-                  aria-valuemin={0}
-                  aria-valuemax={totalPredictions}
-                  aria-valuenow={completedPredictions}
-                  aria-label="Progres prediksi"
-                >
-                  <span className="progress-fill" style={{ width: `${Math.round(progress * 100)}%` }} />
-                </div>
-              </div>
-            ) : (
-              <p className="edit-kicker">Edit setiap kotak, atau tempel daftar prediksi.</p>
-            )}
-          </div>
-
-          <div className="board-actions">
-            <button type="button" className="btn board-action" onClick={() => void handleSaveBoard()} disabled={saving}>
-              {saving ? <span className="btn-spinner" aria-hidden="true" /> : <SaveIcon className="btn-icon" />}
-              {saving ? 'Saving…' : 'Save Board'}
-            </button>
-            <button
-              type="button"
-              className="btn board-action"
-              onClick={() => {
-                setLoadError(null)
+        {fullscreen ? null : (
+          <ControlPanel
+            title={title}
+            onTitleChange={setTitle}
+            completedPredictions={completedPredictions}
+            totalPredictions={totalPredictions}
+            progress={progress}
+            bingoCount={bingoCount}
+            celebrate={celebrate}
+            boardCode={boardCode}
+            saveStatus={saveStatus}
+            lastSavedLabel={lastSavedLabel}
+            saving={saving}
+            loadingBoard={loadingBoard}
+            exporting={exporting}
+            mode={mode}
+            gridSize={gridSize}
+            freeCenter={freeCenter}
+            bulkValue={bulkValue}
+            onCopyCode={() => void handleCopyCode()}
+            onSave={() => void handleSaveBoard()}
+            onLoad={() => {
+              setLoadError(null)
               setLoadSession((current) => current + 1)
               setLoadOpen(true)
-              }}
-              disabled={loadingBoard}
-            >
-              {loadingBoard ? <span className="btn-spinner" aria-hidden="true" /> : <FolderIcon className="btn-icon" />}
-              {loadingBoard ? 'Loading…' : 'Load Board'}
-            </button>
-          </div>
+            }}
+            onExport={() => void handleDownloadPng()}
+            onFullscreen={() => void enterFullscreen()}
+            onSwitchMode={switchMode}
+            onShuffle={handleShuffle}
+            onReset={() => setResetOpen(true)}
+            onNewBoard={() => {
+              if (hasUnsavedChanges || boardCode) {
+                setNewBoardOpen(true)
+                return
+              }
+              startNewBoard()
+            }}
+            onGridSize={applyGridSize}
+            onFreeCenter={applyFreeCenter}
+            onBulkFocus={() => {
+              setBulkDraft(cellsToBulkText(card))
+              setBulkFocused(true)
+            }}
+            onBulkBlur={() => setBulkFocused(false)}
+            onBulkChange={handleBulkChange}
+            onClearAll={() => setClearOpen(true)}
+          />
+        )}
 
+        <section className="board-column">
           <BingoBoard
             card={card}
             checked={checked}
@@ -504,118 +644,25 @@ export default function App() {
             onEditCell={handleEditCell}
             onSwapCells={handleSwapCells}
           />
-
-          {mode === 'play' ? <p className="hint">Ketuk kotak saat prediksi terjadi. Seret kotak untuk menyusun ulang.</p> : null}
-
-          <div className="toolbar" role="toolbar" aria-label="Aksi kartu">
-            <button type="button" className={`btn ${mode === 'play' ? 'primary' : 'secondary'} desktop-only`} onClick={() => switchMode('play')}>
-              <GamepadIcon className="btn-icon" />
-              Main
-            </button>
-            <button type="button" className={`btn ${mode === 'edit' ? 'primary' : 'secondary'} desktop-only`} onClick={() => switchMode('edit')}>
-              <PencilIcon className="btn-icon" />
-              Edit Kartu
-            </button>
-            <button type="button" className="btn secondary" onClick={handleShuffle}>
-              <ShuffleIcon className="btn-icon" />
-              Acak
-            </button>
-            <button type="button" className="btn secondary" onClick={() => void handleCopyLink()}>
-              <LinkIcon className="btn-icon" />
-              Salin Link
-            </button>
-            <button type="button" className="btn secondary" onClick={() => void handleDownloadPng()}>
-              <DownloadIcon className="btn-icon" />
-              PNG
-            </button>
-            <button type="button" className="btn danger desktop-only" onClick={() => setResetOpen(true)}>
-              <ResetIcon className="btn-icon" />
-              Reset
-            </button>
-          </div>
         </section>
-
-        {mode === 'edit' ? (
-          <aside className="panel">
-            <div className="editor-stack">
-              <label className="field">
-                <span>Judul Bingo</span>
-                <input
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  placeholder="Nama video, livestream, atau acara"
-                />
-              </label>
-
-              <fieldset className="field">
-                <legend>Ukuran Grid</legend>
-                <div className="chip-row">
-                  {([3, 4, 5] as GridSize[]).map((size) => (
-                    <button
-                      key={size}
-                      type="button"
-                      className={`btn chip ${gridSize === size ? 'primary' : 'secondary'}`}
-                      onClick={() => applyGridSize(size)}
-                    >
-                      {size}×{size}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-
-              <label className={`toggle ${!isOddGrid(gridSize) ? 'is-disabled' : ''}`}>
-                <input
-                  type="checkbox"
-                  checked={freeCenter && isOddGrid(gridSize)}
-                  disabled={!isOddGrid(gridSize)}
-                  onChange={(event) => applyFreeCenter(event.target.checked)}
-                />
-                <span>Piala Emas di kotak tengah</span>
-              </label>
-
-              <label className="field">
-                <span>Prediksi massal (satu baris = satu kotak)</span>
-                <textarea
-                  className="bulk-input"
-                  value={bulkValue}
-                  onFocus={() => {
-                    setBulkDraft(cellsToBulkText(card))
-                    setBulkFocused(true)
-                  }}
-                  onBlur={() => setBulkFocused(false)}
-                  onChange={(event) => handleBulkChange(event.target.value)}
-                  rows={gridSize * gridSize}
-                  placeholder="Tulis satu prediksi per baris. Baris kotak tengah dikosongkan."
-                />
-              </label>
-
-              <div className="editor-actions">
-                <button type="button" className="btn primary" onClick={() => switchMode('play')}>
-                  Simpan & Main
-                </button>
-                <button type="button" className="btn danger" onClick={() => setClearOpen(true)}>
-                  Hapus Semua
-                </button>
-              </div>
-            </div>
-          </aside>
-        ) : null}
       </main>
 
-      <nav className="bottom-nav" aria-label="Navigasi utama">
-        <button type="button" className={`nav-item ${mode === 'play' ? 'is-active' : ''}`} onClick={() => switchMode('play')}>
-          <GamepadIcon />
-          <span>Main</span>
-        </button>
-        <button type="button" className={`nav-item ${mode === 'edit' ? 'is-active' : ''}`} onClick={() => switchMode('edit')}>
-          <PencilIcon />
-          <span>Edit Kartu</span>
-        </button>
-        <button type="button" className="nav-item" onClick={() => setResetOpen(true)}>
-          <ResetIcon />
-          <span>Reset</span>
-        </button>
-      </nav>
+      {fullscreen ? null : (
+        <nav className="bottom-nav" aria-label="Main navigation">
+          <button type="button" className={`nav-item ${mode === 'play' ? 'is-active' : ''}`} onClick={() => switchMode('play')}>
+            <GamepadIcon />
+            <span>Play</span>
+          </button>
+          <button type="button" className={`nav-item ${mode === 'edit' ? 'is-active' : ''}`} onClick={() => switchMode('edit')}>
+            <PencilIcon />
+            <span>Edit</span>
+          </button>
+          <button type="button" className="nav-item" onClick={() => setResetOpen(true)}>
+            <ResetIcon />
+            <span>Reset Board</span>
+          </button>
+        </nav>
+      )}
 
       {celebrate ? (
         <>
@@ -631,12 +678,6 @@ export default function App() {
         </div>
       ) : null}
 
-      <SaveBoardModal
-        key={saveOpen ? savedCode : 'save-closed'}
-        open={saveOpen}
-        code={savedCode}
-        onClose={() => setSaveOpen(false)}
-      />
       <LoadBoardModal
         key={loadSession}
         open={loadOpen && !replaceOpen}
@@ -652,31 +693,40 @@ export default function App() {
 
       <ConfirmDialog
         open={resetOpen}
-        title="Reset progres?"
-        message="Semua tanda pada kartu akan dihapus. Piala Emas di tengah tetap selesai."
-        confirmLabel="Reset"
+        title="Reset Board"
+        message="All prediction marks will be cleared. The Golden Trophy center cell stays completed."
+        confirmLabel="Reset Board"
         destructive
         onConfirm={handleReset}
         onCancel={() => setResetOpen(false)}
       />
       <ConfirmDialog
         open={clearOpen}
-        title="Hapus semua prediksi?"
-        message="Seluruh teks prediksi akan dikosongkan. Tindakan ini tidak dapat dibatalkan."
-        confirmLabel="Hapus Semua"
+        title="Clear all predictions?"
+        message="Every prediction will be emptied. This cannot be undone."
+        confirmLabel="Clear All"
         destructive
         onConfirm={handleClearAll}
         onCancel={() => setClearOpen(false)}
       />
       <ConfirmDialog
+        open={newBoardOpen}
+        title="Start a new board?"
+        message="This clears the current board code and starts a fresh Prediction Bingo board."
+        confirmLabel="New Board"
+        cancelLabel="Cancel"
+        onConfirm={startNewBoard}
+        onCancel={() => setNewBoardOpen(false)}
+      />
+      <ConfirmDialog
         open={replaceOpen}
         title="Replace current board?"
-        message="You have unsaved changes. Loading another board will replace the current Bingo Board."
+        message="You have unsaved changes. Loading another board will replace the current board."
         confirmLabel="Load Board"
         cancelLabel="Cancel"
         onConfirm={() => {
           if (!pendingLoad) return
-          void executeLoad(pendingLoad.code, pendingLoad.mode)
+          void executeLoad(pendingLoad)
         }}
         onCancel={() => {
           setReplaceOpen(false)

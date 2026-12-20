@@ -7,9 +7,13 @@ export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 export const TITLE_MAX = 80
 export const CELL_MAX = 80
 export const CREATOR_TOKEN_MAX = 128
+export const EDIT_TOKEN_BYTES = 32
+export const EDIT_TOKEN_HEADER = 'X-Board-Edit-Token'
 export const SAVE_LIMIT = 20
 export const READ_LIMIT = 60
+export const UPDATE_LIMIT = 40
 export const RATE_WINDOW_MS = 10 * 60 * 1000
+export const PERMISSION_DENIED = 'You do not have permission to update this board.'
 
 const CODE_PATTERN = new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`)
 
@@ -33,6 +37,8 @@ export interface BoardRow {
   snapshot_hash: string
   creator_token: string | null
   created_at: string
+  edit_token_hash: string | null
+  updated_at: string | null
 }
 
 export function sanitizeText(value: string, maxLength: number): string {
@@ -165,6 +171,54 @@ export async function snapshotHash(board: NormalizedBoard): Promise<string> {
   const bytes = new TextEncoder().encode(canonicalSnapshot(board))
   const digest = await crypto.subtle.digest('SHA-256', bytes)
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export function generateEditToken(): string {
+  const bytes = new Uint8Array(EDIT_TOKEN_BYTES)
+  crypto.getRandomValues(bytes)
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export async function hashEditToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export function timingSafeEqual(left: string, right: string): boolean {
+  if (left.length !== right.length) return false
+  let mismatch = 0
+  for (let index = 0; index < left.length; index += 1) {
+    mismatch |= left.charCodeAt(index) ^ right.charCodeAt(index)
+  }
+  return mismatch === 0
+}
+
+export function readEditToken(request: Request): string {
+  return request.headers.get(EDIT_TOKEN_HEADER)?.trim() ?? ''
+}
+
+export function boardUpdatedAt(row: Pick<BoardRow, 'updated_at' | 'created_at'>): string {
+  return row.updated_at && row.updated_at.trim() ? row.updated_at : row.created_at
+}
+
+export async function ensureBoardAuthColumns(db: D1Database): Promise<void> {
+  const info = await db.prepare('PRAGMA table_info(boards)').all<{ name: string }>()
+  const names = new Set((info.results ?? []).map((column) => column.name))
+
+  if (!names.has('edit_token_hash')) {
+    await db.prepare('ALTER TABLE boards ADD COLUMN edit_token_hash TEXT').run()
+  }
+  if (!names.has('updated_at')) {
+    await db.prepare('ALTER TABLE boards ADD COLUMN updated_at TEXT').run()
+  }
+
+  await db
+    .prepare(
+      `UPDATE boards
+       SET updated_at = created_at
+       WHERE updated_at IS NULL OR updated_at = ''`,
+    )
+    .run()
 }
 
 export function parseStoredBoard(row: BoardRow): NormalizedBoard | 'unsupported' | 'corrupt' {

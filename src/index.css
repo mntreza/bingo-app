@@ -57,6 +57,7 @@ html,
 body,
 #root {
   min-height: 100%;
+  min-height: 100dvh;
 }
 
 html {
@@ -92,7 +93,7 @@ textarea {
 }
 
 .app-shell {
-  width: min(1120px, 100%);
+  width: min(1180px, 100%);
   margin: 0 auto;
   padding: 12px 14px calc(88px + env(safe-area-inset-bottom));
 }
@@ -174,8 +175,194 @@ h1 {
 }
 
 .board-column,
-.panel {
+.panel,
+.control-panel {
   background: transparent;
+}
+
+.control-panel {
+  display: contents;
+}
+
+.panel-primary,
+.panel-secondary {
+  background: var(--card);
+  border: 1px solid color-mix(in srgb, var(--gold) 42%, var(--line));
+  border-radius: 16px;
+  box-shadow: 0 6px 18px rgba(137, 102, 38, 0.07);
+  padding: 14px;
+}
+
+.panel-primary {
+  order: 1;
+}
+
+.board-column {
+  order: 2;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.panel-secondary {
+  order: 3;
+}
+
+.panel-title-field input {
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.panel-stats {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.panel-stat,
+.panel-bingo {
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 650;
+}
+
+.panel-progress {
+  width: 100%;
+  margin: 0;
+}
+
+.board-code-card {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px solid var(--gold);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.board-code-meta {
+  display: grid;
+  gap: 2px;
+}
+
+.board-code-label,
+.last-saved,
+.save-status {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.board-code-value {
+  font-family: var(--font-display);
+  letter-spacing: 0.12em;
+  color: var(--gold-deep);
+  font-size: 1.05rem;
+}
+
+.save-status.is-saved {
+  color: var(--success);
+}
+
+.save-status.is-unsaved {
+  color: var(--gold-deep);
+}
+
+.save-status.standalone {
+  margin-top: 10px;
+}
+
+.panel-actions,
+.panel-extra {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.panel-actions-follow {
+  margin-top: 0;
+}
+
+.panel-extra {
+  grid-template-columns: 1fr 1fr;
+}
+
+.btn.panel-btn,
+.btn.compact-btn {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.panel-extra .btn {
+  font-size: 0.8rem;
+  padding: 6px 8px;
+}
+
+.panel-divider {
+  height: 1px;
+  margin: 12px 0 0;
+  background: linear-gradient(90deg, transparent, var(--gold-light), var(--gold), var(--gold-light), transparent);
+}
+
+.panel-hints {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.panel-editor {
+  margin-top: 12px;
+}
+
+.fullscreen-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.app-shell.is-fullscreen {
+  width: 100%;
+  max-width: none;
+  min-height: 100dvh;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--bg);
+}
+
+.app-shell.is-fullscreen .layout {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  align-items: center;
+  grid-template-columns: none;
+}
+
+.app-shell.is-fullscreen .board-column {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.app-shell.is-fullscreen .board-shell {
+  width: min(640px, calc(100vw - 32px));
+}
+
+.app-shell:fullscreen,
+.app-shell:-webkit-full-screen {
+  width: 100%;
+  max-width: none;
+  min-height: 100%;
+  padding: 16px;
+  background: var(--bg);
 }
 
 .card-heading {
@@ -440,8 +627,8 @@ body.is-tile-dragging {
   text-align: center;
   line-height: 1.15;
   overflow: hidden;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow-wrap: break-word;
+  word-break: normal;
   hyphens: none;
   font-family: var(--font-body);
 }
@@ -1042,8 +1229,7 @@ body.is-tile-dragging {
     border-radius: 12px;
   }
 
-  .board-shell,
-  .board-actions {
+  .board-shell {
     width: min(100%, 600px);
   }
 
@@ -1060,36 +1246,114 @@ body.is-tile-dragging {
   }
 
   .layout {
-    align-items: center;
+    align-items: stretch;
   }
 }
 
 @media (min-width: 1024px) {
   .app-shell {
-    padding: 18px 24px 40px;
+    width: min(1240px, 100%);
+    padding: 10px 20px 28px;
   }
 
-  .board-shell,
-  .board-actions {
-    width: min(100%, 640px);
+  .topbar {
+    min-height: 48px;
+    max-height: 56px;
   }
 
-  .layout:has(.panel) {
+  .header-rule {
+    margin: 6px 0 12px;
+  }
+
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .layout {
     display: grid;
-    grid-template-columns: minmax(300px, 360px) minmax(0, 1fr);
+    grid-template-columns: 248px minmax(0, 1fr);
     align-items: start;
+    justify-content: center;
     gap: 24px;
   }
 
-  .layout:has(.panel) .panel {
-    order: -1;
+  .control-panel {
+    display: flex;
+    flex-direction: column;
+    width: 248px;
     position: sticky;
-    top: 16px;
+    top: 12px;
+    background: var(--card);
+    border: 1px solid color-mix(in srgb, var(--gold) 42%, var(--line));
+    border-radius: 16px;
+    box-shadow: 0 6px 18px rgba(137, 102, 38, 0.07);
+    padding: 14px;
   }
 
-  .layout:has(.panel) .board-shell,
-  .layout:has(.panel) .board-actions {
-    width: min(100%, 620px);
+  .panel-primary,
+  .panel-secondary {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+    order: 0;
+  }
+
+  .panel-secondary {
+    margin-top: 8px;
+  }
+
+  .board-column {
+    order: 0;
+    display: flex;
+    justify-content: center;
+    min-width: 0;
+  }
+
+  .board-shell {
+    width: min(100%, 640px);
+  }
+}
+
+@media (min-width: 1280px) {
+  .app-shell {
+    padding: 12px 24px 32px;
+  }
+
+  .layout {
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 32px;
+  }
+
+  .control-panel {
+    width: 280px;
+  }
+}
+
+@media (min-width: 1280px) and (max-height: 760px) {
+  .app-shell {
+    padding-top: 8px;
+    padding-bottom: 12px;
+  }
+
+  .header-rule {
+    margin: 4px 0 8px;
+  }
+
+  .control-panel {
+    padding: 10px;
+  }
+
+  .panel-stats,
+  .panel-actions,
+  .panel-extra,
+  .panel-hints {
+    margin-top: 8px;
+  }
+
+  .panel-actions-follow {
+    margin-top: 0;
   }
 }
 
@@ -1157,9 +1421,12 @@ body.is-tile-dragging {
     margin-top: 10px;
   }
 
-  .board-shell,
-  .board-actions {
-    width: min(100%, calc(100dvh - 318px - env(safe-area-inset-bottom)));
+  .board-shell {
+    width: min(100%, 560px);
+  }
+
+  .app-shell.is-fullscreen .board-shell {
+    width: min(100%, 560px);
   }
 }
 
