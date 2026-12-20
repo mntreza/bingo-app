@@ -1,3 +1,4 @@
+import goldenTrophyUrl from '../assets/golden-trophy.png'
 import type { BingoCard, Theme, WinningLine } from '../types'
 import { displayText, effectiveChecked, isFreeCell, winningCellSet } from './bingo'
 
@@ -186,6 +187,37 @@ function drawTrophy(ctx: CanvasRenderingContext2D, x: number, y: number, size: n
   ctx.restore()
 }
 
+function loadGoldenTrophyImage(): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const image = new Image()
+    image.decoding = 'async'
+    image.onload = () => {
+      if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+        resolve(image)
+        return
+      }
+      resolve(null)
+    }
+    image.onerror = () => resolve(null)
+    image.src = goldenTrophyUrl
+  })
+}
+
+function drawTrophyImage(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  image: HTMLImageElement,
+): void {
+  const inset = size * 0.11
+  const box = size - inset * 2
+  const scale = Math.min(box / image.naturalWidth, box / image.naturalHeight)
+  const drawWidth = image.naturalWidth * scale
+  const drawHeight = image.naturalHeight * scale
+  ctx.drawImage(image, x + (size - drawWidth) / 2, y + (size - drawHeight) / 2, drawWidth, drawHeight)
+}
+
 export async function renderBingoPng(
   card: BingoCard,
   checked: boolean[],
@@ -242,6 +274,8 @@ export async function renderBingoPng(
   const winners = winningCellSet(lines)
   const maxLines = card.gridSize === 3 ? 5 : 4
   const fontSize = card.gridSize === 3 ? 42 : card.gridSize === 4 ? 34 : 28
+  const hasTrophyCell = card.cells.some((_, index) => isFreeCell(card, index))
+  const trophyImage = hasTrophyCell ? await loadGoldenTrophyImage() : null
 
   for (let index = 0; index < card.cells.length; index += 1) {
     const row = Math.floor(index / card.gridSize)
@@ -267,7 +301,11 @@ export async function renderBingoPng(
     ctx.stroke()
 
     if (trophy) {
-      drawTrophy(ctx, x, y, cell, palette)
+      if (trophyImage) {
+        drawTrophyImage(ctx, x, y, cell, trophyImage)
+      } else {
+        drawTrophy(ctx, x, y, cell, palette)
+      }
       continue
     }
 
